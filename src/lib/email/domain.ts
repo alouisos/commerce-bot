@@ -6,7 +6,17 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { planStatus } from "@/lib/plans";
 import { atMonthlyLimit } from "@/lib/usage/levels";
 import { getMonthUsage } from "@/lib/usage/meter";
-import { EmailNotConfiguredError, createDomain, getDomain, verifyDomain, type DnsRecord } from "./provider";
+import {
+  DomainExistsError,
+  EmailNotConfiguredError,
+  createDomain,
+  deleteDomain,
+  findDomain,
+  getDomain,
+  isDomainExistsMessage,
+  verifyDomain,
+  type DnsRecord,
+} from "./provider";
 
 export type DomainStatus = "none" | "pending" | "verified" | "failed";
 
@@ -30,18 +40,71 @@ export async function addSendingDomain(siteId: string, input: string): Promise<D
   const host = new URL(site.baseUrl).hostname.toLowerCase();
   // The website's own host or a parent of it: a shop can't send as another brand.
   if (host !== domain && !host.endsWith(`.${domain}`)) throw new ValidationError("Use your website's own domain");
-  let created;
+  let claimed: Claimed;
   try {
-    created = await createDomain(domain);
+    claimed = await claimDomain(site, domain);
   } catch (err) {
-    if (err instanceof EmailNotConfiguredError) throw err;
+    if (err instanceof EmailNotConfiguredError || err instanceof ValidationError) throw err;
     throw new ValidationError(`The email provider couldn't add ${domain}: ${(err as Error).message}`);
   }
   await db
     .update(sites)
-    .set({ sendingDomain: domain, sendingDomainId: created.id, sendingDomainStatus: "pending" })
+    .set({ sendingDomain: domain, sendingDomainId: claimed.id, sendingDomainStatus: claimed.status })
     .where(eq(sites.id, siteId));
-  return created.records;
+  // Switching to another domain: the one left behind goes, unless another site still uses it.
+  if (site.sendingDomainId && site.sendingDomainId !== claimed.id) await releaseProviderDomain(site.sendingDomainId);
+  return claimed.records;
+}
+
+type Claimed = { id: string; status: Exclude<DomainStatus, "none">; records: DnsRecord[] };
+
+function domainExists(err: unknown): boolean {
+  return err instanceof DomainExistsError || (err instanceof Error && isDomainExistsMessage(err.message));
+}
+
+/**
+ * The provider domain this site will send from. The provider account is shared by every Concierge account, and
+ * matching the site's own website host proves nothing about who controls the domain's DNS. So a domain the
+ * provider already has is reused only by the account whose site already uses it. One no site uses (left behind
+ * by an earlier removal) is deleted and added again, with new keys, so whoever adds it now has to prove control
+ * of its DNS.
+ */
+async function claimDomain(site: Site, domain: string): Promise<Claimed> {
+  try {
+    const created = await createDomain(domain);
+    return { id: created.id, status: "pending", records: created.records };
+  } catch (err) {
+    if (!domainExists(err)) throw err;
+  }
+  const existing = await findDomain(domain);
+  if (!existing) {
+    throw new ValidationError(
+      `${domain} is registered with another email provider account. Remove it there first, or contact support.`,
+    );
+  }
+  const users = await db
+    .select({ accountId: sites.accountId })
+    .from(sites)
+    .where(eq(sites.sendingDomainId, existing.id));
+  if (users.some((u) => u.accountId !== site.accountId)) {
+    throw new ValidationError(`${domain} is already used by another Concierge account.`);
+  }
+  if (users.length > 0) return { id: existing.id, status: mapStatus(existing.status), records: existing.records };
+  await deleteDomain(existing.id);
+  const created = await createDomain(domain);
+  return { id: created.id, status: "pending", records: created.records };
+}
+
+/** Deletes a domain at the provider once no site uses it. Best effort: a later add cleans up what's left. */
+async function releaseProviderDomain(id: string): Promise<void> {
+  const [stillUsed] = await db.select({ id: sites.id }).from(sites).where(eq(sites.sendingDomainId, id)).limit(1);
+  if (stillUsed) return;
+  try {
+    await deleteDomain(id);
+  } catch (err) {
+    if (err instanceof EmailNotConfiguredError) return;
+    console.warn(`[email] couldn't delete sending domain ${id} at the provider: ${(err as Error).message}`);
+  }
 }
 
 function mapStatus(remote: string): Exclude<DomainStatus, "none"> {
@@ -77,11 +140,14 @@ export async function sendingDomainRecords(site: Pick<Site, "sendingDomainId">):
   }
 }
 
+/** Clears the site's domain, and deletes it at the provider when no other site uses it. */
 export async function removeSendingDomain(siteId: string): Promise<void> {
+  const [site] = await db.select({ sendingDomainId: sites.sendingDomainId }).from(sites).where(eq(sites.id, siteId));
   await db
     .update(sites)
     .set({ sendingDomain: null, sendingDomainId: null, sendingDomainStatus: "none" })
     .where(eq(sites.id, siteId));
+  if (site?.sendingDomainId) await releaseProviderDomain(site.sendingDomainId);
 }
 
 /** A verified domain, a plan that's still active, and emails left this month. */
