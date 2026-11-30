@@ -153,9 +153,32 @@ describe("sending domain settings UI", () => {
     expect(pending).toContain("resend._domainkey");
     expect(pending).toContain("Add these records at your domain provider, then check.");
     expect(pending).toContain("Check now");
+    expect(pending).toContain("Waiting for DNS");
+    expect(pending).toContain('aria-label="Copy TXT record value"');
     remote = "verified";
     await refreshSendingDomain(site.id);
-    expect(await render()).toContain("Emails are sent from hello@milianjo.com.");
+    const verified = await render();
+    expect(verified).toContain("Emails are sent from hello@milianjo.com.");
+    expect(verified).toMatch(/class="badge badge-ok">Verified</);
+  });
+
+  it("says so when a pending domain's records can't be loaded", async () => {
+    const { default: SettingsPage } = await import("@/app/app/sites/[siteId]/settings/page");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { account, site } = await shop();
+    const u = await makeUser();
+    await makeMembership(account.id, u.id);
+    current.user = { id: u.id, email: u.email };
+    await addSendingDomain(site.id, "milianjo.com");
+    setProviderForTests({
+      getDomain: async () => {
+        throw new Error("provider down");
+      },
+    });
+    const html = renderToStaticMarkup(await SettingsPage({ params: Promise.resolve({ siteId: site.id }) } as never));
+    expect(html).toContain("The DNS records for this domain couldn&#x27;t be loaded right now.");
+    expect(html).not.toContain("Add these records at your domain provider");
+    expect(html).toContain("Check now");
   });
 });
 

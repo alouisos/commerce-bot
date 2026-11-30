@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { PERSONALITIES, PERSONALITY_NOTES_MAX, PERSONALITY_PRESETS, type Personality } from "@/lib/chat/personality";
 import { PRESETS } from "@/shared/prompt-rules";
 import type { Proactivity } from "@/shared/widget-protocol";
 import { saveSettingsAction, type SettingsState } from "./actions";
+import { Choice, FormFooter, SettingsCard, useDirty } from "./parts";
 
 type Initial = {
   botName: string;
@@ -44,163 +45,197 @@ export function SettingsForm({ siteId, initial }: { siteId: string; initial: Ini
   const [state, action, pending] = useActionState<SettingsState, FormData>(saveSettingsAction.bind(null, siteId), {});
   const [rows, setRows] = useState(initial.greetings.map((g, i) => ({ ...g, id: i })));
   const [nextId, setNextId] = useState(rows.length);
+  const [accent, setAccent] = useState(initial.accentColor);
+  const accentInput = useRef<HTMLInputElement>(null);
+  const { dirty, markDirty, formProps } = useDirty();
 
   return (
-    <form action={action} className="card">
-      <h2>Widget settings</h2>
-      <label className="flex flex-col gap-1">
-        Bot name
-        <input name="botName" defaultValue={initial.botName} required maxLength={40} aria-describedby="bot-name-help" />
-        <span id="bot-name-help" className="text-sm text-ink-muted">
-          Shown at the top of the chat window, and the name the bot uses for itself.
-        </span>
-      </label>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend>Personality</legend>
-        {PERSONALITIES.map((p) => (
-          <label key={p} className="flex items-start gap-2">
-            <input
-              type="radio"
-              name="personality"
-              value={p}
-              defaultChecked={initial.personality === p}
-              className="mt-1"
-            />
-            <span>
-              {PERSONALITY_PRESETS[p].label}
-              <span className="block text-sm text-ink-muted font-normal">{PERSONALITY_PRESETS[p].help}</span>
-            </span>
-          </label>
-        ))}
-        <label className="flex flex-col gap-1">
-          In your own words (optional)
-          <textarea
-            name="personalityNotes"
-            defaultValue={initial.personalityNotes}
-            maxLength={PERSONALITY_NOTES_MAX}
-            rows={3}
-            placeholder="e.g. Talks like a friendly local barista. Calls customers by their first name if they give it. Loves a coffee pun."
-            aria-describedby="personality-help"
-          />
-          <span id="personality-help" className="text-sm text-ink-muted">
-            Changes how the bot sounds, not what it is allowed to say. Your guardrails and its safety rules still apply.
-          </span>
-        </label>
-      </fieldset>
-      <label className="flex flex-col gap-1">
-        Accent colour
-        <input name="accentColor" type="color" defaultValue={initial.accentColor} className="h-10 w-20" />
-      </label>
-      <label className="flex flex-col gap-1">
-        Corner
-        <select name="corner" defaultValue={initial.corner}>
-          <option value="bottom-right">Bottom right</option>
-          <option value="bottom-left">Bottom left</option>
-        </select>
-      </label>
-      <label className="flex flex-col gap-1">
-        Default language (two letters)
-        <input
-          name="defaultLanguage"
-          defaultValue={initial.defaultLanguage}
-          required
-          pattern="[a-z]{2}"
-          className="w-20"
-        />
-      </label>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend>How proactive should the bot be?</legend>
-        {PROACTIVITY.map((o) => (
-          <label key={o.value} className="flex items-start gap-2">
-            <input
-              type="radio"
-              name="proactivity"
-              value={o.value}
-              defaultChecked={initial.proactivity === o.value}
-              className="mt-1"
-            />
-            <span>
-              {o.label}
-              <span className="block text-sm text-ink-muted font-normal">{o.help}</span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend>Greeting message per language</legend>
-        {rows.map((r) => (
-          <div key={r.id} className="flex flex-wrap gap-2">
-            <input
-              name="greetingLanguage"
-              defaultValue={r.language}
-              aria-label="Language code"
-              pattern="[a-z]{2}"
-              required
-              className="w-16"
-            />
-            <input
-              name="greetingMessage"
-              defaultValue={r.message}
-              aria-label={`Greeting (${r.language})`}
-              maxLength={280}
-              className="min-w-0 flex-1 basis-48"
-            />
-            <button
-              type="button"
-              onClick={() => setRows((rs) => rs.filter((x) => x.id !== r.id))}
-              aria-label={`Remove ${r.language} greeting`}
-              className="btn-sm"
-            >
-              Remove
-            </button>
+    <SettingsCard id="widget" title="Chat widget">
+      <form
+        action={action}
+        {...formProps}
+        // React resets the fields after a save; the swatch label follows once the reset has landed.
+        onReset={() => setTimeout(() => accentInput.current && setAccent(accentInput.current.value))}
+        className="settings-body"
+      >
+        <div className="settings-group">
+          <h4>Appearance</h4>
+          <div className="field">
+            <label htmlFor="bot-name">Bot name</label>
+            <input name="botName" id="bot-name" defaultValue={initial.botName} required maxLength={40} aria-describedby="bot-name-help" />
+            <p id="bot-name-help" className="field-hint">
+              Shown at the top of the chat window, and the name the bot uses for itself.
+            </p>
           </div>
-        ))}
-        <button
-          type="button"
-          onClick={() => {
-            setRows((rs) => [...rs, { id: nextId, language: "", message: "" }]);
-            setNextId((n) => n + 1);
-          }}
-          className="self-start"
-        >
-          Add language
-        </button>
-        <p className="text-sm">Rows with an empty message are not saved.</p>
-      </fieldset>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="accent-color">Accent colour</label>
+              <span className="color-field">
+                <input
+                  name="accentColor"
+                  id="accent-color"
+                  type="color"
+                  ref={accentInput}
+                  defaultValue={initial.accentColor}
+                  onInput={(e) => setAccent(e.currentTarget.value)}
+                />
+                <code aria-hidden="true">{accent}</code>
+              </span>
+            </div>
+            <div className="field">
+              <label htmlFor="corner">Corner</label>
+              <select name="corner" id="corner" defaultValue={initial.corner}>
+                <option value="bottom-right">Bottom right</option>
+                <option value="bottom-left">Bottom left</option>
+              </select>
+            </div>
+          </div>
+        </div>
 
-      <label className="flex flex-col gap-1">
-        Guardrails
-        <textarea
-          name="guardrails"
-          defaultValue={initial.guardrails}
-          maxLength={2000}
-          rows={4}
-          placeholder="e.g. Never give medical advice; suggest seeing a dermatologist."
-        />
-      </label>
+        <div className="settings-group">
+          <h4>Behaviour</h4>
+          <fieldset>
+            <legend>Personality</legend>
+            <div className="choices choices-2">
+              {PERSONALITIES.map((p) => (
+                <Choice
+                  key={p}
+                  name="personality"
+                  value={p}
+                  label={PERSONALITY_PRESETS[p].label}
+                  help={PERSONALITY_PRESETS[p].help}
+                  defaultChecked={initial.personality === p}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <div className="field">
+            <label htmlFor="personality-notes">In your own words (optional)</label>
+            <textarea
+              name="personalityNotes"
+              id="personality-notes"
+              defaultValue={initial.personalityNotes}
+              maxLength={PERSONALITY_NOTES_MAX}
+              rows={3}
+              placeholder="e.g. Talks like a friendly local barista. Calls customers by their first name if they give it. Loves a coffee pun."
+              aria-describedby="personality-help"
+            />
+            <p id="personality-help" className="field-hint">
+              Changes how the bot sounds, not what it is allowed to say. Your guardrails and its safety rules still apply.
+            </p>
+          </div>
+          <fieldset>
+            <legend>How proactive should the bot be?</legend>
+            <div className="choices">
+              {PROACTIVITY.map((o) => (
+                <Choice
+                  key={o.value}
+                  name="proactivity"
+                  value={o.value}
+                  label={o.label}
+                  help={o.help}
+                  defaultChecked={initial.proactivity === o.value}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <div className="field">
+            <label htmlFor="guardrails">Guardrails</label>
+            <textarea
+              name="guardrails"
+              id="guardrails"
+              defaultValue={initial.guardrails}
+              maxLength={2000}
+              rows={4}
+              placeholder="e.g. Never give medical advice; suggest seeing a dermatologist."
+            />
+          </div>
+        </div>
 
-      <label className="flex flex-col gap-1">
-        Allowed origins (one per line)
-        <textarea
-          name="allowedOrigins"
-          defaultValue={initial.allowedOrigins.join("\n")}
-          rows={3}
-          className="font-mono"
-        />
-      </label>
+        <div className="settings-group">
+          <h4>Greetings</h4>
+          <div className="field">
+            <label htmlFor="default-language">Default language (two letters)</label>
+            <input
+              name="defaultLanguage"
+              id="default-language"
+              defaultValue={initial.defaultLanguage}
+              required
+              pattern="[a-z]{2}"
+              className="w-20"
+            />
+          </div>
+          <fieldset>
+            <legend>Greeting message per language</legend>
+            <div className="greeting-rows">
+              {rows.map((r) => (
+                <div key={r.id} className="greeting-row">
+                  <input
+                    name="greetingLanguage"
+                    defaultValue={r.language}
+                    aria-label="Language code"
+                    pattern="[a-z]{2}"
+                    required
+                    className="greeting-lang"
+                  />
+                  <input
+                    name="greetingMessage"
+                    defaultValue={r.message}
+                    aria-label={`Greeting (${r.language})`}
+                    maxLength={280}
+                    className="greeting-message"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRows((rs) => rs.filter((x) => x.id !== r.id));
+                      markDirty();
+                    }}
+                    aria-label={`Remove ${r.language} greeting`}
+                    className="btn-sm btn-danger-quiet greeting-remove"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="greeting-add">
+              <button
+                type="button"
+                onClick={() => {
+                  setRows((rs) => [...rs, { id: nextId, language: "", message: "" }]);
+                  setNextId((n) => n + 1);
+                  markDirty();
+                }}
+                className="btn-sm"
+              >
+                Add language
+              </button>
+              <p className="field-hint">Rows with an empty message are not saved.</p>
+            </div>
+          </fieldset>
+        </div>
 
-      {state.error && (
-        <p role="alert" className="text-danger">
-          {state.error}
-        </p>
-      )}
-      {state.saved && <p role="status">Settings saved.</p>}
-      <button type="submit" disabled={pending} className="btn-primary self-start">
-        Save settings
-      </button>
-    </form>
+        <div className="settings-group">
+          <h4>Where it runs</h4>
+          <div className="field">
+            <label htmlFor="allowed-origins">Allowed origins (one per line)</label>
+            <textarea
+              name="allowedOrigins"
+              id="allowed-origins"
+              defaultValue={initial.allowedOrigins.join("\n")}
+              rows={3}
+              className="font-mono"
+              aria-describedby="allowed-origins-help"
+            />
+            <p id="allowed-origins-help" className="field-hint">
+              The widget only works on pages from these addresses.
+            </p>
+          </div>
+        </div>
+
+        <FormFooter label="Save settings" pending={pending} state={state} savedText="Settings saved." dirty={dirty} />
+      </form>
+    </SettingsCard>
   );
 }

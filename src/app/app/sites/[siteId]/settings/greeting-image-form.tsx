@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { removeGreetingImageAction, uploadGreetingImageAction, type SettingsState } from "./actions";
+import { FormFooter, SettingsCard } from "./parts";
 
 export function GreetingImageForm({ siteId, hasImage, version }: { siteId: string; hasImage: boolean; version: string }) {
   const [state, action, pending] = useActionState<SettingsState, FormData>(
@@ -9,41 +10,46 @@ export function GreetingImageForm({ siteId, hasImage, version }: { siteId: strin
     {},
   );
   return (
-    <section className="card">
-      <h2>Concierge icon image</h2>
-      <p>Shown as the round chat button on your website. Square images work best.</p>
-      {hasImage ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={`/app/sites/${siteId}/settings/greeting-image?v=${encodeURIComponent(version)}`}
-          alt="Concierge icon preview"
-          className="max-h-40 w-fit border"
-        />
-      ) : (
-        <p>No icon image yet.</p>
-      )}
-      <form action={action} className="flex flex-col gap-2">
-        <label className="flex flex-col gap-1">
-          Upload an image (PNG, JPEG or WEBP, up to 2 MB)
-          <input name="image" type="file" accept="image/png,image/jpeg,image/webp" required />
-        </label>
-        {state.error && (
-          <p role="alert" className="text-danger">
-            {state.error}
-          </p>
-        )}
-        {state.saved && <p role="status">Image saved.</p>}
-        <button type="submit" disabled={pending} className="btn-primary self-start">
-          Upload image
-        </button>
-      </form>
-      {hasImage && (
-        <form action={removeGreetingImageAction.bind(null, siteId)}>
-          <button type="submit">
-            Remove image
-          </button>
-        </form>
-      )}
-    </section>
+    <SettingsCard id="button-image" title="Chat button image">
+      <div className="settings-body">
+        <p className="text-ink-muted">Shown as the round chat button on your website. Square images work best.</p>
+        <div className="image-field">
+          <div className="image-preview">
+            {hasImage ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`/app/sites/${siteId}/settings/greeting-image?v=${encodeURIComponent(version)}`}
+                alt="Concierge icon preview"
+              />
+            ) : (
+              <span>No icon image yet.</span>
+            )}
+          </div>
+          <div className="image-actions">
+            <form action={action} className="flex flex-col gap-3">
+              <div className="field">
+                <label htmlFor="greeting-image">Upload an image (PNG, JPEG or WEBP, up to 2 MB)</label>
+                <input name="image" id="greeting-image" type="file" accept="image/png,image/jpeg,image/webp" required />
+              </div>
+              <FormFooter
+                label={hasImage ? "Replace image" : "Upload image"}
+                pending={pending}
+                pendingText="Uploading…"
+                state={state}
+                savedText="Image saved."
+                plain
+              />
+            </form>
+            {hasImage && (
+              <form action={removeGreetingImageAction.bind(null, siteId)}>
+                <button type="submit" className="btn-sm btn-danger-quiet">
+                  Remove image
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      </div>
+    </SettingsCard>
   );
 }
