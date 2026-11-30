@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { connectStoreAction, disconnectStoreAction, type SettingsState } from "./actions";
+import { FormFooter, SettingsCard } from "./parts";
 
 type Summary = { storeUrl: string; keyLast4: string; status: "connected" | "failing"; lastError: string | null };
 
@@ -18,64 +19,71 @@ export function StoreConnection({
   const remove = disconnectStoreAction.bind(null, siteId);
 
   if (summary) {
+    const failing = summary.status === "failing";
     return (
-      <section className="card">
-        <h2>Sales tracking</h2>
-        <p>
-          Connected to {summary.storeUrl} · key ending {summary.keyLast4}
-        </p>
-        {summary.status === "failing" && (
-          <p role="alert" className="text-danger">
-            {summary.lastError} Reconnect with a new key.
+      <SettingsCard
+        id="sales-tracking"
+        title="Sales tracking"
+        status={<span className={failing ? "badge badge-crit" : "badge badge-ok"}>{failing ? "Failing" : "Connected"}</span>}
+      >
+        <div className="settings-body">
+          <p className="domain-line">
+            <span className={failing ? "lamp lamp-crit" : "lamp lamp-ok"} aria-hidden="true" />
+            <span>
+              Connected to {summary.storeUrl} · key ending {summary.keyLast4}
+            </span>
           </p>
-        )}
-        <form action={remove}>
-          <button type="submit" className="self-start">
-            Remove
-          </button>
-        </form>
-      </section>
+          {failing && (
+            <p role="alert" className="notice notice-crit">
+              <span className="lamp lamp-crit" aria-hidden="true" />
+              <span>
+                {summary.lastError} Reconnect with a new key.
+              </span>
+            </p>
+          )}
+          <form action={remove} className="settings-foot settings-foot-plain">
+            <button type="submit" className="btn-danger-quiet">
+              Remove
+            </button>
+          </form>
+        </div>
+      </SettingsCard>
     );
   }
 
   return (
-    <section className="card">
-      <h2>Sales tracking</h2>
-      <p className="text-sm text-ink-muted font-normal">
-        In WordPress: WooCommerce → Settings → Advanced → REST API → Add key, with Read permission.
-      </p>
-      <form action={connect} className="flex flex-col gap-2">
-        <label className="flex flex-col gap-1">
-          Store address
-          <input name="storeUrl" defaultValue={defaultUrl} required />
-        </label>
-        <label className="flex flex-col gap-1">
-          Consumer key
-          <input name="consumerKey" required autoComplete="off" spellCheck={false} className="font-mono" />
-        </label>
-        <label className="flex flex-col gap-1">
-          Consumer secret
-          <input
-            name="consumerSecret"
-            type="password"
-            required
-            autoComplete="off"
-            spellCheck={false}
-            className="font-mono"
-          />
-        </label>
-        {state.error && (
-          <p role="alert" className="text-danger">
-            {state.error}
-          </p>
-        )}
-        <button type="submit" disabled={connecting} className="btn-primary self-start">
-          Connect WooCommerce
-        </button>
+    <SettingsCard id="sales-tracking" title="Sales tracking" status={<span className="badge">Not connected</span>}>
+      <form action={connect} className="settings-body">
+        <p className="text-ink-muted">
+          In WordPress: WooCommerce → Settings → Advanced → REST API → Add key, with Read permission.
+        </p>
+        <div className="field">
+          <label htmlFor="store-url">Store address</label>
+          <input name="storeUrl" id="store-url" defaultValue={defaultUrl} required />
+        </div>
+        <div className="field-row">
+          <div className="field">
+            <label htmlFor="consumer-key">Consumer key</label>
+            <input name="consumerKey" id="consumer-key" required autoComplete="off" spellCheck={false} className="font-mono" />
+          </div>
+          <div className="field">
+            <label htmlFor="consumer-secret">Consumer secret</label>
+            <input
+              name="consumerSecret"
+              id="consumer-secret"
+              type="password"
+              required
+              autoComplete="off"
+              spellCheck={false}
+              className="font-mono"
+            />
+          </div>
+        </div>
+        <p className="field-hint">
+          Not on WooCommerce? Sales are still counted from your order-confirmation page, without amounts.
+        </p>
+        <FormFooter label="Connect WooCommerce" pending={connecting} pendingText="Connecting…" state={state} />
       </form>
-      <p className="text-sm text-ink-muted font-normal">
-        Not on WooCommerce? Sales are still counted from your order-confirmation page, without amounts.
-      </p>
-    </section>
+    </SettingsCard>
   );
 }

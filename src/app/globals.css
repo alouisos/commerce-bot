@@ -1176,6 +1176,524 @@ html:has(.cx) {
     color: #ffffff;
   }
 
+  /* --- settings: an index beside one column of ruled cards ---------------- */
+
+  .settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+  .settings-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2rem; /* between groups; cards inside a group sit closer */
+    min-width: 0;
+    max-width: 50rem;
+  }
+  .settings-cluster {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .settings-card {
+    scroll-margin-top: 1.5rem;
+  }
+  .panel-head > h3 {
+    font-weight: inherit;
+    letter-spacing: inherit;
+  }
+  .settings-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1rem 1.1rem 1.1rem;
+  }
+  .settings-body > p:not(.notice),
+  .settings-group > p {
+    max-width: 72ch;
+  }
+
+  /* Long forms split into ruled groups, each led by a small sign-face heading. */
+  .settings-group {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .settings-group + .settings-group {
+    margin-top: 0.5rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
+  }
+  .settings-group > h4 {
+    color: var(--ink-muted);
+    font-size: 0.9375rem;
+    letter-spacing: 0.08em;
+    line-height: 1.15;
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+  .field > .field-hint {
+    max-width: 72ch;
+  }
+  .field-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 1rem;
+  }
+  .inline-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .settings-body fieldset > legend + * {
+    margin-top: 0.15rem;
+  }
+
+  /* A radio or checkbox as a whole row: the row selects, the help line describes it. */
+  .choices {
+    display: grid;
+    gap: 0.5rem;
+  }
+  .choices-2 {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  }
+  .choice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 0.15rem 0.65rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: rgb(7 7 11 / 0.45);
+    cursor: pointer;
+    transition:
+      border-color 160ms var(--ease),
+      background-color 160ms var(--ease);
+  }
+  .choice > input {
+    margin-top: 0.2rem;
+  }
+  .choice-label {
+    color: var(--ink);
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .choice-help {
+    grid-column: 2;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .choice:hover {
+    border-color: var(--control);
+  }
+  .choice:has(> input:checked) {
+    border-color: rgb(8 217 214 / 0.55);
+    background: var(--g2);
+  }
+  .choice:has(> input:checked) .choice-label {
+    color: #ffffff;
+  }
+  .choice:has(> input:disabled) {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .choice:has(> input:disabled):hover {
+    border-color: var(--rule);
+  }
+
+  .color-field {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  :where(.cx) .color-field > input[type="color"] {
+    width: 3.5rem;
+    height: 2.5rem;
+    cursor: pointer;
+  }
+  .color-field > code {
+    background: none;
+    padding: 0;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+  }
+
+  /* An input with a fixed suffix (the @domain of a from-address). */
+  .input-affix {
+    display: flex;
+    min-width: 0;
+  }
+  :where(.cx) .input-affix > input {
+    flex: 1 1 8rem;
+    min-width: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .input-affix > span {
+    display: flex;
+    align-items: center;
+    max-width: 60%;
+    padding: 0 0.625rem;
+    border: 1px solid var(--control);
+    border-left: 0;
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--g2);
+    color: var(--ink-muted);
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .greeting-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .greeting-row {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .greeting-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-top: 0.75rem;
+  }
+  @media (max-width: 480px) {
+    .greeting-row {
+      grid-template-columns: 4.5rem 1fr;
+    }
+    .greeting-message {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+    .greeting-remove {
+      justify-self: end;
+    }
+  }
+
+  /* The foot of a form: its action and a live status line. Sticks while the form runs past the screen. */
+  .settings-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 0.75rem;
+    margin: 0.25rem -1.1rem -1.1rem;
+    padding: 0.75rem 1.1rem;
+    border-top: 1px solid var(--rule);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: rgb(15 15 22 / 0.97);
+  }
+  .settings-foot-plain {
+    position: static;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .settings-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--ink-muted);
+    font-size: 0.8125rem;
+  }
+  .settings-status-ok {
+    color: var(--ok);
+  }
+  .settings-error {
+    display: flex;
+    flex-basis: 100%;
+    align-items: flex-start;
+    gap: 0.6rem;
+    color: var(--danger);
+    font-size: 0.875rem;
+  }
+  .settings-error > .lamp {
+    margin-top: 0.4rem;
+  }
+
+  /* Sending domain and store: a lamp beside the one line that says what is live. */
+  .domain-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    overflow-wrap: anywhere;
+  }
+  .domain-line > .lamp {
+    margin-top: 0.5rem;
+  }
+  .domain-name {
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 0.9375rem;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .dns-records {
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+  }
+  .dns-records > table {
+    min-width: 40rem;
+  }
+  .dns-records :where(td) {
+    vertical-align: middle;
+  }
+  .dns-type {
+    font-family: var(--font-geist-mono), ui-monospace, monospace;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+  .dns-value {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+  .dns-value > code {
+    flex: 1;
+    min-width: 0;
+    padding: 0.2rem 0.4rem;
+    background: var(--g0);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+  @media (min-width: 641px) {
+    /* Record names are short: keep them on one line so the long values get the width. */
+    .dns-records td[data-label="Name"] code {
+      white-space: nowrap;
+    }
+  }
+  :where(.cx) .copy-value {
+    flex: none;
+    width: 1.9rem;
+    padding: 0;
+  }
+  @media (max-width: 640px) {
+    /* Phones: each record is a block of labelled lines instead of a wide row. */
+    .dns-records {
+      background: var(--g1);
+    }
+    .dns-records > table,
+    .dns-records :where(tbody, tr, td) {
+      display: block;
+      width: 100%;
+      min-width: 0;
+    }
+    .dns-records thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .dns-records tbody tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 0.5rem;
+      padding: 0.8rem 0.85rem;
+    }
+    .dns-records td {
+      padding: 0;
+    }
+    .dns-records td[data-label] {
+      grid-column: 1 / -1;
+    }
+    .dns-records td[data-label]::before {
+      content: attr(data-label);
+      display: block;
+      margin-bottom: 0.2rem;
+      color: var(--ink-subtle);
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .dns-records .dns-type {
+      grid-row: 1;
+      font-weight: 600;
+    }
+    .dns-records .dns-status {
+      grid-row: 1;
+      grid-column: 2;
+    }
+  }
+
+  .image-field {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 1.25rem;
+  }
+  .image-preview {
+    display: grid;
+    place-items: center;
+    width: 5rem;
+    height: 5rem;
+    overflow: hidden;
+    border: 1px solid var(--rule-strong);
+    border-radius: 999px; /* the widget's chat button is round; the preview shows it as it will look */
+    background: var(--g0);
+    color: var(--ink-subtle);
+    font-size: 0.75rem;
+    line-height: 1.3;
+    text-align: center;
+  }
+  .image-preview > span {
+    padding: 0 0.5rem;
+  }
+  .image-preview > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .image-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
+  }
+  .image-actions > form {
+    min-width: 0;
+  }
+  :where(.cx) .image-actions input[type="file"] {
+    width: 100%;
+    max-width: 24rem;
+  }
+  @media (max-width: 480px) {
+    .image-field {
+      gap: 1rem;
+    }
+    .image-preview {
+      width: 4rem;
+      height: 4rem;
+    }
+  }
+
+  /* The settings index: plain Geist links, grouped under small labels like the rail's. */
+  .settings-nav {
+    display: flex;
+    gap: 0.25rem 1.25rem;
+    margin: 0 -1rem;
+    padding: 0 1rem 0.1rem;
+    border-bottom: 1px solid var(--rule);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .settings-nav-group {
+    display: contents;
+  }
+  .settings-nav-label {
+    display: none;
+  }
+  .settings-nav ul {
+    display: contents;
+  }
+  .settings-nav a {
+    position: relative; /* keeps the sr-only status text inside the scrolling strip */
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 0;
+    color: var(--ink-muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    transition:
+      color 160ms var(--ease),
+      background-color 160ms var(--ease);
+  }
+  .settings-nav a:hover {
+    color: var(--ink);
+  }
+  .settings-nav a > .lamp {
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+
+  @media (min-width: 1100px) {
+    .settings {
+      grid-template-columns: 12.5rem minmax(0, 1fr);
+      gap: 2.5rem;
+      align-items: start;
+    }
+    .settings-nav {
+      position: sticky;
+      top: 2rem;
+      flex-direction: column;
+      gap: 1.1rem;
+      margin: 0;
+      padding: 0;
+      border-bottom: 0;
+      overflow: visible;
+    }
+    .settings-nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+    .settings-nav-label {
+      display: block;
+      padding: 0 0.6rem 0.2rem;
+      color: var(--ink-subtle);
+      font-size: 0.75rem;
+    }
+    .settings-nav ul {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+    }
+    .settings-nav a {
+      justify-content: space-between;
+      min-height: 2.1rem;
+      padding: 0.35rem 0.6rem;
+      border-radius: var(--radius);
+      white-space: normal;
+    }
+    .settings-nav a:hover {
+      background: rgb(24 24 36 / 0.6);
+    }
+    .settings-nav a[aria-current="true"] {
+      color: #ffffff;
+      background: var(--g2);
+      box-shadow: inset 0 0 0 1px var(--rule-strong);
+    }
+  }
+  @media (max-width: 860px) {
+    .settings-card {
+      scroll-margin-top: 7.5rem; /* clears the sticky sign strip */
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html:has(.settings-nav) {
+      scroll-behavior: smooth;
+    }
+  }
+
   /* --- auth ---------------------------------------------------------------- */
 
   .auth-shell {

@@ -328,11 +328,14 @@ Unlit outlined boxes that light up teal on contact; only the primary action is s
 - **Style:** recessed wells: Wet Ground fill, 1px Control Edge border, 4px corners, 0.5rem 0.625rem padding, 2.5rem minimum height; selects carry a muted chevron. Checkboxes and radios use teal accent colour.
 - **Focus:** the border turns teal with a 1px teal ring and a soft teal bloom.
 - **Error / Disabled:** invalid fields take a Danger Pink border; disabled fields drop to 55% opacity. Labels are Ink at 0.875rem weight 500, hints Subtle Ink at 0.8125rem.
+- **Choice rows:** a radio or checkbox with a description is a whole 4px ruled row (Hairline Rule over a 45% ground) that selects on click; the checked row takes the well with a 55% teal border and a white label, a disabled row drops to 55% opacity. Short options sit two-up where the column allows.
+- **Form foot:** every settings form ends in a ruled foot holding its one primary button and a live status line (Saving…, Unsaved changes, or the saved message in Status Green with a check). Errors sit above the button in Danger Pink behind a critical lamp. The foot sticks to the bottom of the viewport while its form runs past the screen, and never casts a shadow.
 
 ### Navigation
 - **The sign stack (signature):** each section is a sign box: 2.75rem tall, Strong Rule border, translucent ground fill, Subtle Ink Saira Condensed uppercase at 1.125rem. Hover or focus half-lights it (pink ink, 55% neon border, faint text glow) with a 200ms stepped tube-flicker; the current section is fully lit in red neon with border, text glow and inner and outer bloom, and does not flicker. Quiet signs (back to all websites, Usage, Sign out) have no box. On phones the stack is a horizontally scrolling strip.
 - **Segmented control:** a 4px ruled group of Geist 0.8125rem links (date range); the current one is white on the well with a 2px teal underline.
 - **Tabs:** plain Geist links 1.5rem apart over a bottom rule; current is white with a 2px teal underline.
+- **Settings index:** on a long settings page, a 12.5rem column of plain Geist links grouped under small Subtle Ink labels sits sticky beside the cards from 1100px up; the card in view is white on the well with a 1px Strong Rule ring, and a status lamp trails any card with live state (sending domain, store). Narrower, it becomes a scrolling strip of the same links above the cards.
 
 ### Stat Strip
 A single ruled box of 1px-divided cells, each with a Muted Ink label, a sodium Saira numeral, an optional Subtle Ink note saying what the number counts, and an optional link to the fix. An alert cell turns its numeral red neon with glow.
