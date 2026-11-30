@@ -73,7 +73,14 @@ export function App({
   const [teaser, setTeaser] = useState(false);
   // Phones: the chat is a bottom sheet, and the page stays usable above it unless it is full-screen.
   const narrow = useNarrow();
-  const [sheetState, setSheet] = useState<Sheet>("peek");
+  const [sheetState, setSheetState] = useState<Sheet>("peek");
+  // A height the visitor dragged the half sheet to; null is the standard half. Any other change of height
+  // (a tap, typing, scrolling the page, opening) goes back to the standard heights.
+  const [sheetHeight, setSheetHeight] = useState<number | null>(null);
+  const setSheet = useCallback((s: Sheet, heightPx?: number) => {
+    setSheetState(s);
+    setSheetHeight(s === "peek" && heightPx !== undefined ? heightPx : null);
+  }, []);
   const sheet = narrow ? sheetState : null;
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [pending, setPending] = useState("");
@@ -109,7 +116,7 @@ export function App({
     setTeaser(false);
     setSheet("peek");
     setOpen(true);
-  }, []);
+  }, [setSheet]);
   const closePanel = useCallback(() => {
     chatClosed();
     setOpen(false);
@@ -151,7 +158,8 @@ export function App({
     if (testMode && prompts.offer) setTeaser(false);
   }, [testMode, prompts.offer]);
 
-  // The half-height sheet gives way to the page: scrolling it shrinks the chat to the bar.
+  // The half-height sheet (or one dragged to a height in between) gives way to the page: scrolling it shrinks
+  // the chat to the bar.
   useEffect(() => {
     if (!open || sheet !== "peek") return;
     const start = window.scrollY;
@@ -160,9 +168,14 @@ export function App({
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [open, sheet]);
+  }, [open, sheet, sheetHeight, setSheet]);
 
   const viewport = useVisualViewport(open && narrow);
+  // A dragged height never goes past the visible area (the keyboard, a turned phone).
+  const sheetPx =
+    sheet === "peek" && sheetHeight !== null
+      ? Math.round(Math.min(sheetHeight, viewport?.height ?? window.innerHeight))
+      : null;
 
   // Full-screen sheet: lock host page scroll while it covers the page.
   useEffect(() => {
@@ -326,6 +339,13 @@ export function App({
   const { shown: bubbleShown, leaving: bubbleLeaving } = usePresence(bubble);
   const panel = usePresence(open ? true : null);
   const dismissTeaser = useCallback(() => setTeaser(false), []);
+  // With a suggestion showing, the launcher does what tapping the suggestion does: it opens the chat with the
+  // suggestion's question asked. Otherwise (the greeting, nothing) it just opens or closes the chat.
+  const onLauncher = () => {
+    if (open) closePanel();
+    else if (bubble?.kind === "prompt" && prompts.offer) tapPrompt();
+    else openPanel();
+  };
 
   return (
     <div
@@ -367,6 +387,7 @@ export function App({
         <Panel
           leaving={panel.leaving}
           sheet={sheet}
+          sheetHeight={sheetPx}
           onSheet={setSheet}
           config={config}
           apiBase={apiBase}
@@ -385,7 +406,7 @@ export function App({
       <Launcher
         label={strings.open}
         expanded={open}
-        onClick={() => (open ? closePanel() : openPanel())}
+        onClick={onLauncher}
         buttonRef={launcherRef}
         iconUrl={config.iconUrl}
       />
