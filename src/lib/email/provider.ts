@@ -17,9 +17,13 @@ export type ProviderDomain = { id: string; status: string; records: DnsRecord[] 
 
 export type Provider = {
   send(msg: OutgoingEmail): Promise<{ id: string | null }>;
+  /** Throws DomainExistsError when the domain is already registered with the provider. */
   createDomain(name: string): Promise<ProviderDomain>;
   getDomain(id: string): Promise<ProviderDomain>;
   verifyDomain(id: string): Promise<void>;
+  /** The domain of that name in our provider account, or null when our account doesn't have it. */
+  findDomain(name: string): Promise<ProviderDomain | null>;
+  deleteDomain(id: string): Promise<void>;
 };
 
 export class EmailNotConfiguredError extends Error {
@@ -28,6 +32,26 @@ export class EmailNotConfiguredError extends Error {
     this.name = "EmailNotConfiguredError";
   }
 }
+
+/** The provider already has this domain (in our account or in another one). */
+export class DomainExistsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DomainExistsError";
+  }
+}
+
+/**
+ * Resend has no error code for this: it answers `validation_error` with "The <domain> domain has been
+ * registered already."
+ */
+export function isDomainExistsMessage(message: string): boolean {
+  return /registered already|already (been )?registered|already exists/i.test(message);
+}
+
+/** Pages of 100: a few hundred domains at most for now; the cap only stops a runaway loop. */
+const LIST_PAGE = 100;
+const LIST_MAX_PAGES = 50;
 
 /**
  * No provider configured: say where the email would have gone. The text (reset and invite links, tokens)
@@ -81,8 +105,27 @@ const resendProvider: Provider = {
   },
   async createDomain(name) {
     const { data, error } = await requireClient().domains.create({ name });
+    if (error && isDomainExistsMessage(error.message)) throw new DomainExistsError(error.message);
     if (error || !data) throw new Error(error?.message ?? "The email provider returned no domain");
     return { id: data.id, status: data.status, records: toRecords(data.records) };
+  },
+  async findDomain(name) {
+    const c = requireClient();
+    let after: string | undefined;
+    for (let page = 0; page < LIST_MAX_PAGES; page++) {
+      const { data, error } = await c.domains.list(after ? { limit: LIST_PAGE, after } : { limit: LIST_PAGE });
+      if (error || !data) throw new Error(error?.message ?? "The email provider returned no domains");
+      const match = data.data.find((d) => d.name.toLowerCase() === name.toLowerCase());
+      // The list has no DNS records: read the domain itself for them.
+      if (match) return this.getDomain(match.id);
+      if (!data.has_more || data.data.length === 0) return null;
+      after = data.data[data.data.length - 1].id;
+    }
+    throw new Error("The email provider's domain list didn't end");
+  },
+  async deleteDomain(id) {
+    const { error } = await requireClient().domains.remove(id);
+    if (error) throw new Error(error.message);
   },
   async getDomain(id) {
     const { data, error } = await requireClient().domains.get(id);
@@ -108,3 +151,5 @@ export const sendMail = (msg: OutgoingEmail) => provider().send(msg);
 export const createDomain = (name: string) => provider().createDomain(name);
 export const getDomain = (id: string) => provider().getDomain(id);
 export const verifyDomain = (id: string) => provider().verifyDomain(id);
+export const findDomain = (name: string) => provider().findDomain(name);
+export const deleteDomain = (id: string) => provider().deleteDomain(id);
