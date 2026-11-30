@@ -357,6 +357,124 @@ describe("phone bottom sheet", () => {
     expect(dialog.dataset.sheet).toBe("peek");
   });
 
+  it("a tap on the handle always brings the sheet to half: from the bar, from full, and at half it stays", async () => {
+    phone();
+    vi.stubGlobal("fetch", mockFetch({}).fn);
+    mount();
+    const dialog = await openPanel();
+    const grabber = () => dialog.querySelector<HTMLButtonElement>(".grabber")!;
+    fireEvent.click(grabber());
+    expect(dialog.dataset.sheet).toBe("peek");
+    fireEvent.focus(screen.getByPlaceholderText("Type a message"));
+    expect(dialog.dataset.sheet).toBe("full");
+    expect(grabber().getAttribute("aria-label")).toBe(config.strings.shrinkChat);
+    fireEvent.click(grabber());
+    expect(dialog.dataset.sheet).toBe("peek");
+    await act(async () => {
+      scrollTo(120);
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(dialog.dataset.sheet).toBe("mini");
+    expect(grabber().getAttribute("aria-label")).toBe(config.strings.expandChat);
+    fireEvent.click(grabber());
+    expect(dialog.dataset.sheet).toBe("peek");
+    // A tap on the header does the same.
+    fireEvent.focus(screen.getByPlaceholderText("Type a message"));
+    fireEvent.click(dialog.querySelector(".header")!);
+    expect(dialog.dataset.sheet).toBe("peek");
+  });
+
+  it("arrow keys on the handle grow and shrink the sheet one height", async () => {
+    phone();
+    vi.stubGlobal("fetch", mockFetch({}).fn);
+    mount();
+    const dialog = await openPanel();
+    const grabber = dialog.querySelector<HTMLButtonElement>(".grabber")!;
+    fireEvent.keyDown(grabber, { key: "ArrowUp" });
+    expect(dialog.dataset.sheet).toBe("full");
+    fireEvent.keyDown(grabber, { key: "ArrowDown" });
+    fireEvent.keyDown(grabber, { key: "ArrowDown" });
+    expect(dialog.dataset.sheet).toBe("mini");
+  });
+
+  describe("dragging the handle", () => {
+    const H = 800;
+    beforeEach(() => Object.defineProperty(window, "innerHeight", { value: H, configurable: true }));
+    afterEach(() => Object.defineProperty(window, "innerHeight", { value: 768, configurable: true }));
+
+    /** Drags the handle of a sheet `from` px tall by `dy` (negative is up) and lets go. */
+    function drag(dialog: HTMLElement, from: number, dy: number) {
+      dialog.getBoundingClientRect = () => ({ height: from }) as DOMRect;
+      const grabber = dialog.querySelector<HTMLButtonElement>(".grabber")!;
+      fireEvent.pointerDown(grabber, { clientY: 500, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(grabber, { clientY: 500 + dy / 2, pointerId: 1 });
+      fireEvent.pointerMove(grabber, { clientY: 500 + dy, pointerId: 1 });
+      fireEvent.pointerUp(grabber, { clientY: 500 + dy, pointerId: 1 });
+      // The click a mouse sends after the drag is not a tap.
+      fireEvent.click(grabber);
+    }
+
+    it("follows the finger and stays where it is let go between the bar and the top", async () => {
+      phone();
+      vi.stubGlobal("fetch", mockFetch({}).fn);
+      mount();
+      const dialog = await openPanel();
+      drag(dialog, 440, -160);
+      expect(dialog.dataset.sheet).toBe("peek");
+      expect(dialog.style.height).toBe("600px");
+      expect(dialog.getAttribute("aria-modal")).toBe("false");
+      drag(dialog, 600, 350);
+      expect(dialog.dataset.sheet).toBe("peek");
+      expect(dialog.style.height).toBe("250px");
+    });
+
+    it("snaps to the bar near the bottom and to the whole screen near the top", async () => {
+      phone();
+      vi.stubGlobal("fetch", mockFetch({}).fn);
+      document.documentElement.style.overflow = "scroll";
+      mount();
+      const dialog = await openPanel();
+      drag(dialog, 440, 340); // 100px: within 48px of the 64px bar
+      expect(dialog.dataset.sheet).toBe("mini");
+      expect(dialog.style.height).toBe("");
+      drag(dialog, 64, -700); // 764px: within 48px of the 800px screen
+      expect(dialog.dataset.sheet).toBe("full");
+      expect(dialog.style.height).toBe("");
+      expect(dialog.getAttribute("aria-modal")).toBe("true");
+      expect(document.documentElement.style.overflow).toBe("hidden");
+      drag(dialog, 800, 400);
+      expect(dialog.dataset.sheet).toBe("peek");
+      expect(dialog.style.height).toBe("400px");
+      expect(document.documentElement.style.overflow).toBe("scroll");
+    });
+
+    it("a tap, typing or scrolling the page after a drag goes back to the standard heights", async () => {
+      phone();
+      vi.stubGlobal("fetch", mockFetch({}).fn);
+      mount();
+      const dialog = await openPanel();
+      drag(dialog, 440, -160);
+      expect(dialog.style.height).toBe("600px");
+      fireEvent.click(dialog.querySelector(".grabber")!);
+      expect(dialog.dataset.sheet).toBe("peek");
+      expect(dialog.style.height).toBe("");
+
+      drag(dialog, 440, -160);
+      fireEvent.focus(screen.getByPlaceholderText("Type a message"));
+      expect(dialog.dataset.sheet).toBe("full");
+      expect(dialog.style.height).toBe("");
+
+      drag(dialog, 800, 500);
+      expect(dialog.style.height).toBe("300px");
+      await act(async () => {
+        scrollTo(120);
+        window.dispatchEvent(new Event("scroll"));
+      });
+      expect(dialog.dataset.sheet).toBe("mini");
+      expect(dialog.style.height).toBe("");
+    });
+  });
+
   it("a wide screen keeps the floating, modal panel", async () => {
     vi.stubGlobal("fetch", mockFetch({}).fn);
     mount();

@@ -169,6 +169,46 @@ describe("suggestions", () => {
     expect(f.events()).toEqual(["shown", "tapped"]);
   });
 
+  it("the launcher, with a suggestion showing, does what tapping the suggestion does", async () => {
+    const f = setup();
+    mount();
+    await advance(20_000);
+    expect(screen.getByText(offer.text)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Open chat"));
+    await advance(10);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(f.chats()).toHaveLength(1);
+    expect(f.chats()[0]).toMatchObject({ message: offer.question, promptId: offer.id });
+    expect(f.events()).toEqual(["shown", "tapped"]);
+    // Closing again just closes, and asks nothing more.
+    fireEvent.click(screen.getByLabelText("Open chat"));
+    await advance(EXIT_MS);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(f.chats()).toHaveLength(1);
+  });
+
+  it("the launcher without a suggestion, or with the greeting showing, just opens the chat", async () => {
+    const f = setup(null);
+    mount();
+    await advance(20_000);
+    fireEvent.click(screen.getByLabelText("Open chat"));
+    await advance(10);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(f.chats()).toHaveLength(0);
+
+    cleanup();
+    sessionStorage.clear();
+    const g = setup();
+    mount();
+    await advance(1_600);
+    expect(screen.getByText(config.greeting.message)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Open chat"));
+    await advance(10);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(g.chats()).toHaveLength(0);
+    expect(g.events()).not.toContain("tapped");
+  });
+
   it("× dismisses for the rest of the visit, across page loads", async () => {
     const f = setup();
     mount();

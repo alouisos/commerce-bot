@@ -9,9 +9,10 @@ import { growSheet, previewText, shrinkSheet, type Sheet } from "./sheet";
 
 export type UiMessage = { id: string; role: "visitor" | "bot"; content: string; images: WidgetImage[] };
 
-/** A drag shorter than this is a tap; one longer than DRAG_SNAP moves the sheet to the next height. */
+/** A drag shorter than this is a tap. */
 const DRAG_START = 6;
-const DRAG_SNAP = 40;
+/** Let go this close to the bar's height or to the top of the screen, the sheet snaps there; in between it stays. */
+const DRAG_SNAP = 48;
 const MINI_HEIGHT = 64;
 /** Further than this from the bottom of the conversation, the "latest message" button shows. */
 const AWAY_PX = 80;
@@ -44,6 +45,7 @@ export function Panel({
   consent,
   leaving = false,
   sheet = null,
+  sheetHeight = null,
   onSheet,
 }: {
   config: WidgetConfig;
@@ -66,7 +68,10 @@ export function Panel({
   leaving?: boolean;
   /** Phones: the bottom sheet's height; null for the floating panel. */
   sheet?: Sheet | null;
-  onSheet?: (s: Sheet) => void;
+  /** Phones: a height in px the visitor dragged the sheet to (shown as "peek"); null for the standard heights. */
+  sheetHeight?: number | null;
+  /** A new height; `heightPx` only when the visitor let go of a drag between the bar and the top. */
+  onSheet?: (s: Sheet, heightPx?: number) => void;
 }) {
   const { strings } = config;
   const panelRef = useRef<HTMLDivElement>(null);
@@ -75,7 +80,8 @@ export function Panel({
   const [away, setAway] = useState(false);
   const shownCountRef = useRef(0);
   const [draft, setDraft] = useState("");
-  const dragRef = useRef<{ y: number; h: number; moved: boolean } | null>(null);
+  // `last`: the height the sheet followed the finger to.
+  const dragRef = useRef<{ y: number; h: number; last: number; moved: boolean } | null>(null);
   const draggedRef = useRef(false);
   // Only the full-screen sheet (and the floating panel) is modal: otherwise the page stays usable around it.
   const modal = sheet === null || sheet === "full";
@@ -155,12 +161,21 @@ export function Panel({
     }
   }
 
-  // Dragging the handle or the header resizes the sheet; letting go snaps it to the next height that way.
+  /** The tallest the sheet can be: the visible area, above the keyboard. */
+  function maxHeight(panel: HTMLElement, fallback: number): number {
+    const win = panel.ownerDocument.defaultView;
+    return win?.visualViewport?.height ?? win?.innerHeight ?? fallback;
+  }
+  // Dragging the handle or the header resizes the sheet, and it stays where it is let go: near the bar it
+  // becomes the bar, near the top the whole screen.
   function onPointerDown(e: PointerEvent) {
     const panel = panelRef.current;
     if (!sheet || !panel || e.button > 0) return;
     if ((e.target as Element | null)?.closest?.("button:not(.grabber), a")) return;
-    dragRef.current = { y: e.clientY, h: panel.getBoundingClientRect().height, moved: false };
+    // A drag whose click never came (touch) doesn't swallow this one.
+    draggedRef.current = false;
+    const h = panel.getBoundingClientRect().height;
+    dragRef.current = { y: e.clientY, h, last: h, moved: false };
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
   }
   function onPointerMove(e: PointerEvent) {
@@ -170,25 +185,27 @@ export function Panel({
     const dy = e.clientY - d.y;
     if (!d.moved && Math.abs(dy) < DRAG_START) return;
     d.moved = true;
-    const max = panel.ownerDocument.defaultView?.innerHeight ?? d.h;
     panel.style.transition = "none";
-    panel.style.height = `${Math.min(max, Math.max(MINI_HEIGHT, d.h - dy))}px`;
+    d.last = Math.round(Math.min(maxHeight(panel, d.h), Math.max(MINI_HEIGHT, d.h - dy)));
+    panel.style.height = `${d.last}px`;
   }
-  function onPointerUp(e: PointerEvent) {
+  function onPointerUp() {
     const d = dragRef.current;
     const panel = panelRef.current;
     dragRef.current = null;
-    if (!d || !panel || !sheet) return;
-    panel.style.transition = "";
-    panel.style.height = "";
-    if (!d.moved) return;
+    if (!d || !panel || !sheet || !d.moved) return;
     // The click that follows a drag is not a tap.
     draggedRef.current = true;
-    const dy = e.clientY - d.y;
-    if (dy < -DRAG_SNAP) onSheet?.(growSheet(sheet));
-    else if (dy > DRAG_SNAP) onSheet?.(shrinkSheet(sheet));
+    const max = maxHeight(panel, d.h);
+    const h = Math.min(max, d.last);
+    const next: Sheet = h - MINI_HEIGHT <= DRAG_SNAP ? "mini" : max - h <= DRAG_SNAP ? "full" : "peek";
+    // Put the panel where it will render (the standard heights come from the stylesheet), so the inline
+    // height left by the drag always matches what is rendered.
+    panel.style.transition = "";
+    panel.style.height = next === "peek" ? `${h}px` : "";
+    onSheet?.(next, next === "peek" ? h : undefined);
   }
-  /** A tap on the handle or the header: a bar or half sheet grows, a full one goes back to half. */
+  /** A tap on the handle or the header (or Enter/Space on the handle): the sheet goes to the standard half. */
   function onSheetTap(e: MouseEvent) {
     if (!sheet) return;
     if (draggedRef.current) {
@@ -197,7 +214,13 @@ export function Panel({
     }
     const target = e.target as Element | null;
     if (target?.closest?.("button:not(.grabber), a")) return;
-    onSheet?.(sheet === "full" ? "peek" : growSheet(sheet));
+    onSheet?.("peek");
+  }
+  /** Arrow keys on the handle grow or shrink the sheet one height. */
+  function onGrabberKey(e: KeyboardEvent) {
+    if (!sheet || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    onSheet?.(e.key === "ArrowUp" ? growSheet(sheet) : shrinkSheet(sheet));
   }
 
   const lastBot = [...messages].reverse().find((m) => m.role === "bot");
@@ -214,6 +237,7 @@ export function Panel({
     <div
       class={`panel${isSheet ? " sheet" : ""}${leaving ? " leaving" : ""}`}
       data-sheet={sheet ?? undefined}
+      style={isSheet && sheetHeight !== null ? { height: `${sheetHeight}px` } : undefined}
       aria-hidden={leaving ? "true" : undefined}
       inert={leaving}
       role="dialog"
@@ -233,6 +257,7 @@ export function Panel({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onClick={onSheetTap}
+          onKeyDown={onGrabberKey}
         >
           <span aria-hidden="true" />
         </button>
