@@ -107,7 +107,7 @@ export default async function UsagePage() {
             AI usage this month: {usd.format(quota.aiCostMicros / 1e6)} of {usd.format(quota.aiCostCeilingMicros / 1e6)}
           </p>
           <p>
-            Owner AI (insights, Ask the Concierge, buyer emails): {usd.format(month.ownerAiCostMicros / 1e6)} of{" "}
+            Owner AI (insights, Ask, test chats, buyer emails): {usd.format(month.ownerAiCostMicros / 1e6)} of{" "}
             {usd.format(ownerCeilingMicros / 1e6)}
           </p>
           {quota.aiBudgetReached && (

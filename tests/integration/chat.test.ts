@@ -156,6 +156,18 @@ describe("POST /api/widget/chat", () => {
     expect(model.calls[0].system).toContain(site.botName);
     expect(model.calls[0].context).toContain("PAGE");
     expect(model.calls[0].message).toBe("Is argan oil good for dry hair?");
+    // Balanced answer sources: no rule about which source wins.
+    expect(model.calls[0].system).not.toContain("disagree");
+  });
+
+  it("follows the site's answer sources: the rule in the system prompt, labelled knowledge", async () => {
+    const account = await makeAccount({ plan: "starter" });
+    const site = await makeSite(account.id, { sourceWeight: 2 });
+    const src = await makeSource(site.id, { title: "Oils" });
+    await replaceChunks({ sourceId: src.id, siteId: site.id, texts: ["argan oil for dry hair"] });
+    await send(site.publicKey);
+    expect(model.calls[0].system).toContain("trust the website: it overrides the knowledge base");
+    expect(model.calls[0].context).toContain("Shop knowledge base: Oils\nargan oil for dry hair");
   });
 
   it("second message with the same cid reuses the conversation and does not recount", async () => {

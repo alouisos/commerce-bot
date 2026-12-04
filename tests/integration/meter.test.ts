@@ -84,7 +84,7 @@ describe("metering", () => {
   describe("owner AI budget", () => {
     const usage = { inputTokens: 1000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 };
     it("lists the owner kinds", () => {
-      expect([...OWNER_KINDS]).toEqual(["insights", "ask", "buyer_email"]);
+      expect([...OWNER_KINDS]).toEqual(["insights", "ask", "buyer_email", "test_chat"]);
     });
     it("meters owner kinds to ownerAiCostMicros, never to the visitor budget", async () => {
       const a = await makeAccount({ plan: "starter" });
@@ -93,7 +93,7 @@ describe("metering", () => {
       for (const kind of OWNER_KINDS) {
         await recordModelUsage({ accountId: a.id, siteId: s.id, kind, model: "claude-opus-5-5", usage, now: nov });
       }
-      expect(await getMonthUsage(a.id, nov)).toMatchObject({ aiCostMicros: 0, ownerAiCostMicros: 3 * cost });
+      expect(await getMonthUsage(a.id, nov)).toMatchObject({ aiCostMicros: 0, ownerAiCostMicros: OWNER_KINDS.length * cost });
     });
     it("still meters chat to aiCostMicros", async () => {
       const a = await makeAccount({ plan: "starter" });

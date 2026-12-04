@@ -1,4 +1,4 @@
-// Finds the conversations an owner's question is about, for Ask the Concierge.
+// Finds the conversations an owner's question is about, for Ask (conversation insights).
 import { and, asc, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db/client";
 import { conversations, messages, sites } from "@/db/schema";

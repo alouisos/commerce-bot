@@ -1,4 +1,4 @@
-// Ask the Concierge: answers an owner's question from the site's own visitor conversations, with citations.
+// Ask, conversation insights: answers an owner's question from the site's own visitor conversations, with citations.
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, sites } from "@/db/schema";
@@ -24,7 +24,7 @@ const PER_HOUR = 20;
 export const ASK_ERRORS = {
   empty: "Type a question.",
   long: `Keep your question under ${QUESTION_MAX.toLocaleString("en")} characters.`,
-  blocked: "Ask the Concierge is paused until next month: this month's owner AI budget is used up.",
+  blocked: "Conversation insights are paused until next month: this month's owner AI budget is used up.",
   rate: "Too many questions. Try again in a few minutes.",
   nothing: `There are no conversations from the last ${LOOKBACK_DAYS} days to answer from yet.`,
   noAnswer: "The Concierge couldn't answer that. Try asking another way.",

@@ -181,7 +181,7 @@ describe("answerQuestion", () => {
     await chat(site.id, ago(1), ["butter?", "yes"]);
     const callModel = replying("x");
     expect(await answerQuestion({ siteId: site.id, userId: "u1", question: "butter", history: [] }, { callModel, now })).toEqual({
-      error: "Ask the Concierge is paused until next month: this month's owner AI budget is used up.",
+      error: "Conversation insights are paused until next month: this month's owner AI budget is used up.",
     });
     expect(callModel).not.toHaveBeenCalled();
   });
@@ -264,7 +264,7 @@ describe("Ask page", () => {
     await makeMembership(account.id, u.id);
     current.user = { id: u.id, email: u.email, emailVerified: true };
     const html = await render(site.id);
-    expect(html).toContain("Ask the Concierge");
+    expect(html).toContain("Conversation insights");
     expect(html).toContain('name="question"');
     expect(html).not.toContain("paused until next month");
 

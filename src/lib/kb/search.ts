@@ -2,6 +2,7 @@ import { and, cosineDistance, count, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { kbChunks, kbSources } from "@/db/schema";
 import { getEmbedder } from "@/lib/ai/embed";
+import { sourceBias, type SourceWeight } from "@/lib/chat/sources";
 
 export type KnowledgeHit = {
   sourceId: string;
@@ -19,13 +20,43 @@ export const EXACT_SEARCH_MAX_CHUNKS = 20_000;
 /** Anything that can open a transaction: the db, or an outer transaction (tests). */
 type Executor = Pick<typeof db, "transaction">;
 
-/** Top-k ready, non-excluded sources of a site by cosine similarity; chunks of one source collapse to the best. */
+/**
+ * Best chunk rows first, one per source, at most k. `score` stays the cosine similarity; a source weight
+ * (answer sources) only adds a bias for ordering. At weight 0 this is a plain sort by similarity.
+ */
+export function rankHits<R extends Omit<KnowledgeHit, "score"> & { score: number | string }>(
+  rows: R[],
+  k: number,
+  weight: SourceWeight = 0,
+): KnowledgeHit[] {
+  const ranked = rows.map((r) => ({ ...r, score: Number(r.score) }));
+  if (weight === 0) ranked.sort((a, b) => b.score - a.score);
+  else ranked.sort((a, b) => b.score + sourceBias(b.kind, weight) - (a.score + sourceBias(a.kind, weight)));
+
+  const seen = new Set<string>();
+  const hits: KnowledgeHit[] = [];
+  for (const r of ranked) {
+    if (seen.has(r.sourceId)) continue;
+    seen.add(r.sourceId);
+    hits.push(r);
+    if (hits.length === k) break;
+  }
+  return hits;
+}
+
+/**
+ * Top-k ready, non-excluded sources of a site by cosine similarity; chunks of one source collapse to the best.
+ * With a source weight other than 0 a bigger pool is read, so the favoured side can move up from below the cut.
+ */
 export async function searchKnowledge(
   siteId: string,
   query: string,
   k = 6,
   executor: Executor = db,
+  opts: { weight?: SourceWeight } = {},
 ): Promise<KnowledgeHit[]> {
+  const weight = opts.weight ?? 0;
+  const pool = weight === 0 ? k * 4 : k * 8;
   const [qv] = await getEmbedder().embed([query], "query");
   const distance = cosineDistance(kbChunks.embedding, qv);
   const rows = await executor.transaction(async (tx) => {
@@ -64,17 +95,7 @@ export async function searchKnowledge(
         ),
       )
       .orderBy(exact ? sql`(${distance}) + 0` : distance)
-      .limit(k * 4);
+      .limit(pool);
   });
-  rows.sort((a, b) => Number(b.score) - Number(a.score));
-
-  const seen = new Set<string>();
-  const hits: KnowledgeHit[] = [];
-  for (const r of rows) {
-    if (seen.has(r.sourceId)) continue;
-    seen.add(r.sourceId);
-    hits.push({ ...r, score: Number(r.score) });
-    if (hits.length === k) break;
-  }
-  return hits;
+  return rankHits(rows, k, weight);
 }

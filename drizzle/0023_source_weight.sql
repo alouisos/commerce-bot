@@ -1,0 +1,2 @@
+ALTER TABLE "sites" ADD COLUMN "source_weight" smallint DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "sites" ADD CONSTRAINT "sites_source_weight_check" CHECK ("sites"."source_weight" between -2 and 2);

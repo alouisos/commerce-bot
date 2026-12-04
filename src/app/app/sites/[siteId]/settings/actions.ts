@@ -62,6 +62,7 @@ export async function saveSettingsAction(
       greetings,
       allowedOrigins,
       proactivity: String(formData.get("proactivity") ?? ""),
+      sourceWeight: formData.get("sourceWeight") === null ? undefined : String(formData.get("sourceWeight")),
     }),
   );
 }

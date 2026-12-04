@@ -4,11 +4,10 @@ import { db } from "@/db/client";
 import { contacts, conversations, messages, promptImpressions, type Conversation } from "@/db/schema";
 import { copyFor } from "@/lib/copy/defaults";
 import { restartAfterClick } from "@/lib/email/schedule";
-import { searchKnowledge } from "@/lib/kb/search";
 import { MAX_VISITOR_MESSAGES_PER_CONVERSATION, planStatus } from "@/lib/plans";
 import { aiBlocked, countConversation, getQuota, recordModelUsage } from "@/lib/usage/meter";
 import { hit } from "@/lib/usage/rate-limit";
-import { appBaseUrl, siteLanguages } from "@/lib/widget/config";
+import { siteLanguages } from "@/lib/widget/config";
 import { isUuid } from "@/lib/widget/conversation";
 import {
   clientIp,
@@ -22,13 +21,11 @@ import {
 import { resolveLanguage } from "@/lib/widget/language";
 import { pageSchema, testKeySchema, visitSchema } from "@/lib/widget/schemas";
 import { isValidTestKey } from "@/lib/widget/test-mode";
-import { LIMITS, type ChatEvent, type WidgetImage } from "@/shared/widget-protocol";
-import { createMarkerFilter, extractImageMarkers } from "./images";
-import { streamModelReply, type ModelRequest } from "./model";
-import { buildContext, buildSystemPrompt } from "./prompt";
+import { LIMITS, type ChatEvent } from "@/shared/widget-protocol";
+import { generateAnswer, type Answer } from "./answer";
+import type { ModelRequest } from "./model";
 
 const HISTORY_LIMIT = 20;
-const SEARCH_K = 6;
 
 const chatSchema = z.object({
   sid: sidSchema,
@@ -217,45 +214,24 @@ async function runModelReply(
     sse.send({ type: "fallback", cid: conversationId, text });
   };
 
-  let result: Awaited<ReturnType<typeof streamModelReply>["done"]>;
-  let imageHits: { id: string; caption: string }[];
+  let answer: Answer;
   try {
-    const hits = await searchKnowledge(site.id, `${input.message} ${input.page.title}`, SEARCH_K);
-    imageHits = hits.filter((h) => h.kind === "image").map((h) => ({ id: h.sourceId, caption: h.caption ?? h.title }));
     const history = await loadHistory(conversationId, ctx.visitorMessageId);
-    const reply = streamModelReply({
-      system: buildSystemPrompt(site),
-      history,
-      message: input.message,
-      context: buildContext(input.page, hits, imageHits, { summary: input.visit, startedFrom: ctx.startedFrom }),
-    });
-    reply.done.catch(() => {});
-    const filter = createMarkerFilter();
-    for await (const chunk of reply.textStream) {
-      const text = filter.push(chunk);
-      if (text) sse.send({ type: "delta", text });
-    }
-    const tail = filter.flush();
-    if (tail) sse.send({ type: "delta", text: tail });
-    result = await reply.done;
+    answer = await generateAnswer(
+      site,
+      { message: input.message, page: input.page, history, visit: { summary: input.visit, startedFrom: ctx.startedFrom } },
+      (text) => sse.send({ type: "delta", text }),
+    );
   } catch (err) {
     await sendFallback(err);
     return;
   }
 
-  const { text, imageIds } = extractImageMarkers(result.text, new Set(imageHits.map((i) => i.id)));
-  const messageId = await addMessage(conversationId, { role: "bot", content: text, imageIds });
-  const captions = new Map(imageHits.map((i) => [i.id, i.caption]));
-  const key = encodeURIComponent(site.publicKey);
-  const images: WidgetImage[] = imageIds.map((id) => ({
-    id,
-    url: `${appBaseUrl()}/api/widget/image/${id}?key=${key}`,
-    caption: captions.get(id) ?? "",
-  }));
-  sse.send({ type: "done", messageId, images });
+  const messageId = await addMessage(conversationId, { role: "bot", content: answer.text, imageIds: answer.imageIds });
+  sse.send({ type: "done", messageId, images: answer.images });
   // The stream closes (in the caller's finally) only after usage is recorded, so a reader that waits for
   // the end of the body knows the whole turn is persisted; the widget can act on `done` right away.
-  await recordModelUsage({ accountId: site.accountId, siteId: site.id, kind: "chat", model: result.model, usage: result.usage });
+  await recordModelUsage({ accountId: site.accountId, siteId: site.id, kind: "chat", model: answer.model, usage: answer.usage });
 }
 
 /** New conversations one IP may start per hour: generous for real visitors, slow for a quota-burning script. */

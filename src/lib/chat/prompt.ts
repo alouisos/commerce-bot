@@ -2,17 +2,20 @@ import type { KnowledgeHit } from "@/lib/kb/search";
 import { INTENT_LABELS } from "@/shared/intent";
 import type { PageContext, VisitSummary } from "@/shared/widget-protocol";
 import { chatPersonality, type PersonalitySettings } from "./personality";
+import { sourceLabel, sourceRule, toSourceWeight } from "./sources";
 
 /** Stable per site (no timestamps or per-request data), so the prefix caches. */
 export function buildSystemPrompt(
-  site: { botName: string; name: string; guardrails: string } & PersonalitySettings,
+  site: { botName: string; name: string; guardrails: string; sourceWeight?: number } & PersonalitySettings,
 ): string {
   const personality = chatPersonality(site);
+  const sources = sourceRule(toSourceWeight(site.sourceWeight ?? 0));
   const lines = [
     `You are ${site.botName}, the assistant on the website of ${site.name}. You help visitors understand the products, choose what fits them, and buy with confidence.`,
     "",
     "Rules:",
     "- Answer only from the KNOWLEDGE and PAGE sections you are given with each message. If they don't contain the answer, say you're not sure and suggest contacting the shop. Never invent products, prices, ingredients, or claims.",
+    ...(sources ? [sources] : []),
     "- Reply in the language the visitor writes in.",
     `- ${personality.rule}`,
     "- Be proactively helpful. After answering, offer one useful next step when KNOWLEDGE supports it: a product that fits what they described or goes with what they're looking at, how to get the best from it, or one short question to understand what they need. Skip it when the visitor only wanted a quick fact.",
@@ -47,7 +50,8 @@ function pageSection(page: PageContext): string {
 
 function knowledgeSection(hits: KnowledgeHit[]): string {
   if (hits.length === 0) return "KNOWLEDGE\n(nothing relevant found)";
-  const entries = hits.map((h) => `${h.url ? `[${h.title}](${h.url})` : h.title}\n${h.content}`);
+  // Each entry says where it comes from: the shop's own knowledge base or a page of its website.
+  const entries = hits.map((h) => `${sourceLabel(h.kind)}: ${h.url ? `[${h.title}](${h.url})` : h.title}\n${h.content}`);
   return `KNOWLEDGE\n${entries.join("\n\n---\n\n")}`;
 }
 
