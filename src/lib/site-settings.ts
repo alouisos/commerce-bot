@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/db/client";
 import { accounts, siteGreetings, sites, type Account, type Site } from "@/db/schema";
 import { PERSONALITIES, PERSONALITY_NOTES_MAX } from "@/lib/chat/personality";
+import { ANSWER_STYLES } from "@/lib/chat/style";
 import { ValidationError } from "@/lib/errors";
 import { sniffImageType } from "@/lib/files";
 import { planStatus } from "@/lib/plans";
@@ -50,6 +51,11 @@ export const siteSettingsSchema = z.object({
       .max(2, "Choose where answers come from")
       .optional(),
   ),
+  /** Answer style (src/lib/chat/style.ts); left as it is when not sent. */
+  answerStyle: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(ANSWER_STYLES, { error: "Choose an answer style" }).optional(),
+  ),
 });
 
 export type SiteSettingsInput = z.infer<typeof siteSettingsSchema>;
@@ -74,6 +80,7 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
         allowedOrigins: [...new Set(s.allowedOrigins)],
         proactivity: s.proactivity,
         ...(s.sourceWeight !== undefined ? { sourceWeight: s.sourceWeight } : {}),
+        ...(s.answerStyle !== undefined ? { answerStyle: s.answerStyle } : {}),
       })
       .where(eq(sites.id, siteId));
     await tx.delete(siteGreetings).where(eq(siteGreetings.siteId, siteId));
@@ -81,8 +88,8 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
       await tx.insert(siteGreetings).values(s.greetings.map((g) => ({ siteId, ...g })));
     }
   });
-  // Guardrails, the personality or the answer sources may have changed (suggestions are written from the same
-  // knowledge and labelled context); suggestions written under the old ones are dropped.
+  // Guardrails, the personality, the answer sources or the answer style may have changed (suggestions are
+  // written from the same knowledge and labelled context); suggestions written under the old ones are dropped.
   await clearPromptCache(siteId);
 }
 

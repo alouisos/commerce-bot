@@ -3,6 +3,7 @@ import Link from "next/link";
 import { db } from "@/db/client";
 import { accounts } from "@/db/schema";
 import { SOURCE_WEIGHT_OPTIONS, sourceWeightLabel, toSourceWeight } from "@/lib/chat/sources";
+import { ANSWER_STYLE_OPTIONS, answerStyleLabel, toAnswerStyle } from "@/lib/chat/style";
 import { TEST_CHAT_ERRORS, testChatPages } from "@/lib/chat/test-chat";
 import { ownerAiBlocked } from "@/lib/usage/meter";
 import { LIMITS } from "@/shared/widget-protocol";
@@ -18,6 +19,7 @@ export default async function TestAssistantPage({ params }: PageProps<"/app/site
   const blocked = account ? await ownerAiBlocked(account) : false;
   const pages = await testChatPages(site.id);
   const weight = toSourceWeight(site.sourceWeight);
+  const style = toAnswerStyle(site.answerStyle);
 
   return (
     <div className="flex flex-col gap-4">
@@ -27,8 +29,9 @@ export default async function TestAssistantPage({ params }: PageProps<"/app/site
       <p className="max-w-[72ch] text-sm text-ink-muted">
         Chat with {site.botName} exactly as a visitor would: the same knowledge, personality and guardrails. Nothing is
         saved or counted as a conversation, and the thread clears when you leave this page. Replies use your owner AI
-        budget. Answer sources: <strong>{sourceWeightLabel(weight)}</strong> (
-        <Link href={`/app/sites/${site.id}/settings#widget`}>change in Settings</Link>).
+        budget. Answer sources: <strong>{sourceWeightLabel(weight)}</strong>; answer style:{" "}
+        <strong>{answerStyleLabel(style)}</strong> (<Link href={`/app/sites/${site.id}/settings#widget`}>change in Settings</Link>
+        ).
       </p>
       {blocked && (
         <p role="status" className="notice notice-warn text-sm">
@@ -41,6 +44,8 @@ export default async function TestAssistantPage({ params }: PageProps<"/app/site
         pages={pages}
         weights={SOURCE_WEIGHT_OPTIONS.map((o) => ({ value: o.value, label: sourceWeightLabel(o.value) }))}
         siteWeight={weight}
+        styles={ANSWER_STYLE_OPTIONS.map((o) => ({ value: o.value, label: answerStyleLabel(o.value) }))}
+        siteStyle={style}
         messageMax={LIMITS.messageMaxChars}
         disabled={blocked}
       />

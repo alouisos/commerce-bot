@@ -1,0 +1,2 @@
+ALTER TABLE "sites" ADD COLUMN "answer_style" text DEFAULT 'sales' NOT NULL;--> statement-breakpoint
+ALTER TABLE "sites" ADD CONSTRAINT "sites_answer_style_check" CHECK ("sites"."answer_style" in ('sales', 'factual'));

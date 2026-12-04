@@ -87,6 +87,8 @@ export function TestChat({
   pages,
   weights,
   siteWeight,
+  styles,
+  siteStyle,
   messageMax,
   disabled = false,
 }: {
@@ -95,6 +97,8 @@ export function TestChat({
   pages: { id: string; title: string; url: string }[];
   weights: { value: number; label: string }[];
   siteWeight: number;
+  styles: { value: string; label: string }[];
+  siteStyle: string;
   messageMax: number;
   disabled?: boolean;
 }) {
@@ -105,7 +109,9 @@ export function TestChat({
   const [pending, startTransition] = useTransition();
   const [pageId, setPageId] = useState("");
   const [weight, setWeight] = useState("");
+  const [style, setStyle] = useState("");
   const labelOf = (w: number | undefined) => weights.find((o) => o.value === w)?.label ?? "";
+  const styleLabelOf = (s: string | undefined) => styles.find((o) => o.value === s)?.label ?? "";
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -117,6 +123,7 @@ export function TestChat({
         history: messages.map((m) => ({ role: m.role, content: m.content })),
         pageId: pageId || null,
         sourceWeight: weight === "" ? null : Number(weight),
+        answerStyle: style || null,
       });
       if ("error" in out) {
         setError(out.error);
@@ -138,6 +145,9 @@ export function TestChat({
                 {m.role === "user" ? "You, as a visitor" : botName}
                 {m.role === "assistant" && m.sourceWeight !== undefined && m.sourceWeight !== siteWeight && (
                   <span className="badge badge-warn">Tried: {labelOf(m.sourceWeight)}</span>
+                )}
+                {m.role === "assistant" && m.answerStyle !== undefined && m.answerStyle !== siteStyle && (
+                  <span className="badge badge-warn">Tried: {styleLabelOf(m.answerStyle)}</span>
                 )}
               </div>
               {m.role === "user" ? (
@@ -196,6 +206,26 @@ export function TestChat({
                 ))}
               </select>
               <p id="test-weight-help" className="field-hint">
+                For these test replies only; your setting doesn&apos;t change.
+              </p>
+            </div>
+            <div className="field">
+              <label htmlFor="test-style">Try with answer style</label>
+              <select
+                id="test-style"
+                name="answerStyle"
+                value={style}
+                onChange={(e) => setStyle(e.target.value)}
+                aria-describedby="test-style-help"
+              >
+                <option value="">Your setting ({styleLabelOf(siteStyle)})</option>
+                {styles.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <p id="test-style-help" className="field-hint">
                 For these test replies only; your setting doesn&apos;t change.
               </p>
             </div>

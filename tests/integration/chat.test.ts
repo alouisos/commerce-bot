@@ -170,6 +170,20 @@ describe("POST /api/widget/chat", () => {
     expect(model.calls[0].context).toContain("Shop knowledge base: Oils\nargan oil for dry hair");
   });
 
+  it("follows the site's answer style: sales-focused by default, strictly factual when chosen", async () => {
+    const account = await makeAccount({ plan: "starter" });
+    const sales = await makeSite(account.id);
+    expect(sales.answerStyle).toBe("sales");
+    await send(sales.publicKey);
+    expect(model.calls[0].system).toContain("- Be a confident, warm sales assistant.");
+    expect(model.calls[0].system).not.toContain("say you're not sure");
+
+    const factual = await makeSite(account.id, { answerStyle: "factual" });
+    await send(factual.publicKey);
+    expect(model.calls[1].system).toContain("If they don't contain the answer, say you're not sure and suggest contacting the shop.");
+    expect(model.calls[1].system).not.toContain("sales assistant");
+  });
+
   it("second message with the same cid reuses the conversation and does not recount", async () => {
     const { account, site } = await setup();
     const first = await send(site.publicKey);

@@ -12,6 +12,7 @@ import { LIMITS, type PageContext, type WidgetImage } from "@/shared/widget-prot
 import { generateAnswer, imageEntries, type AnswerSite } from "./answer";
 import { pageSection } from "./prompt";
 import { isWebsitePage, toSourceWeight, type SourceWeight } from "./sources";
+import { toAnswerStyle, type AnswerStyle } from "./style";
 
 export type TestTurn = { role: "user" | "assistant"; content: string };
 /** Text the model was given, as it was given; cut at PASSAGE_MAX characters (then `truncated`). */
@@ -35,6 +36,7 @@ export type TestReply = {
   /** The PAGE section: the page the visitor was pretended to be on, as the model got it. */
   page: TestPassage & { title: string; url: string };
   sourceWeight: SourceWeight;
+  answerStyle: AnswerStyle;
 };
 
 /** Same as the live chat's history. */
@@ -127,8 +129,9 @@ function cleanHistory(history: TestTurn[]): TestTurn[] {
 }
 
 /**
- * One test message to the site's assistant. `sourceWeight` tries other answer sources for this reply
- * without changing the setting; `pageId` is a crawled page the visitor is pretended to be on.
+ * One test message to the site's assistant. `sourceWeight` and `answerStyle` try other answer sources or
+ * another answer style for this reply without changing the settings; `pageId` is a crawled page the visitor
+ * is pretended to be on.
  */
 export async function testChat(
   input: {
@@ -138,6 +141,7 @@ export async function testChat(
     history: TestTurn[];
     pageId?: string | null;
     sourceWeight?: number | null;
+    answerStyle?: AnswerStyle | null;
   },
   opts: { now?: Date } = {},
 ): Promise<TestReply | { error: string }> {
@@ -162,6 +166,7 @@ export async function testChat(
   if (!page) return { error: TEST_CHAT_ERRORS.page };
   const sourceWeight =
     input.sourceWeight === null || input.sourceWeight === undefined ? toSourceWeight(site.sourceWeight) : toSourceWeight(input.sourceWeight);
+  const answerStyle = toAnswerStyle(input.answerStyle ?? site.answerStyle);
 
   let answer;
   try {
@@ -171,6 +176,7 @@ export async function testChat(
       history: cleanHistory(input.history),
       visit: { summary: null, startedFrom: null },
       sourceWeight,
+      answerStyle,
     });
   } catch (err) {
     console.error("test chat model error", { siteId: site.id }, err);
@@ -197,5 +203,6 @@ export async function testChat(
     sources,
     page: { title: page.title, url: page.url, ...passage(pageSection(page)) },
     sourceWeight,
+    answerStyle,
   };
 }

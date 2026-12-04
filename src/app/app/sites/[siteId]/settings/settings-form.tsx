@@ -3,6 +3,7 @@
 import { useActionState, useRef, useState } from "react";
 import { PERSONALITIES, PERSONALITY_NOTES_MAX, PERSONALITY_PRESETS, type Personality } from "@/lib/chat/personality";
 import { SOURCE_WEIGHT_OPTIONS } from "@/lib/chat/sources";
+import { ANSWER_STYLE_OPTIONS, type AnswerStyle } from "@/lib/chat/style";
 import { PRESETS } from "@/shared/prompt-rules";
 import type { Proactivity } from "@/shared/widget-protocol";
 import { saveSettingsAction, type SettingsState } from "./actions";
@@ -20,6 +21,7 @@ type Initial = {
   greetings: { language: string; message: string }[];
   proactivity: Proactivity;
   sourceWeight: number;
+  answerStyle: AnswerStyle;
 };
 
 const perVisit = (level: "gentle" | "active" | "eager") => PRESETS[level]!.maxPerVisit;
@@ -172,6 +174,25 @@ export function SettingsForm({ siteId, initial }: { siteId: string; initial: Ini
                   label={o.label}
                   help={o.help}
                   defaultChecked={initial.sourceWeight === o.value}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <fieldset aria-describedby="answer-style-help">
+            <legend>Answer style</legend>
+            <p id="answer-style-help" className="field-hint">
+              How the bot talks about what it knows. Either way it takes product facts only from your website and
+              knowledge base. To compare them without saving, use Ask, Test the assistant.
+            </p>
+            <div className="choices">
+              {ANSWER_STYLE_OPTIONS.map((o) => (
+                <Choice
+                  key={o.value}
+                  name="answerStyle"
+                  value={o.value}
+                  label={o.label}
+                  help={o.help}
+                  defaultChecked={initial.answerStyle === o.value}
                 />
               ))}
             </div>
