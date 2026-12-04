@@ -36,7 +36,8 @@ export function buildSystemPrompt(
   return lines.join("\n");
 }
 
-function pageSection(page: PageContext): string {
+/** The PAGE section: what the model is told about the page the visitor is on. */
+export function pageSection(page: PageContext): string {
   const lines = ["PAGE", `URL: ${page.url}`, `Title: ${page.title}`];
   if (page.product) {
     const { name, price, currency } = page.product;

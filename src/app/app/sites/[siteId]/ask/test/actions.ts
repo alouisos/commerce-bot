@@ -3,47 +3,44 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { requireSiteAccess } from "@/lib/access";
-import { testChat, type TestSource } from "@/lib/chat/test-chat";
+import { testChat, type TestReply, type TestSource } from "@/lib/chat/test-chat";
 import { isSourceWeight } from "@/lib/chat/sources";
 import { NotFoundError } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
 import type { WidgetImage } from "@/shared/widget-protocol";
 
+/** One message of the thread the page keeps. Nothing is saved on the server. */
 export type TestMessage = {
   role: "user" | "assistant";
   content: string;
   images?: WidgetImage[];
   sources?: TestSource[];
+  /** The page the visitor was pretended to be on, as the model got it. */
+  page?: TestReply["page"];
   /** The answer sources this reply was written with. */
   sourceWeight?: number;
 };
-/** The thread lives only in the page's state; it comes back with each message. Nothing is saved. */
-export type TestChatState = { messages: TestMessage[]; error?: string; draft?: string };
+
+/**
+ * What the page sends: the earlier turns as text only (never their sources or passages, which stay in the
+ * browser), the new message and the test options.
+ */
+export type TestChatInput = {
+  message: string;
+  history: { role: "user" | "assistant"; content: string }[];
+  pageId?: string | null;
+  sourceWeight?: number | null;
+};
+export type TestChatResult = { reply: TestMessage } | { error: string };
 
 const MAX_MESSAGES = 40;
-const threadSchema = z.array(
-  z.object({
-    role: z.enum(["user", "assistant"]),
-    content: z.string().max(20_000),
-    images: z.array(z.object({ id: z.string().max(100), url: z.string().max(2000), caption: z.string().max(1000) })).max(10).optional(),
-    sources: z
-      .array(
-        z.object({
-          title: z.string().max(1000),
-          url: z.string().max(2000).nullable(),
-          origin: z.enum(["knowledge", "website"]),
-          score: z.number(),
-          relative: z.number(),
-        }),
-      )
-      .max(20)
-      .optional(),
-    sourceWeight: z.number().int().min(-2).max(2).optional(),
-  }),
-);
+// z.object drops any other key, so only role and content are kept even if more is sent.
+const historySchema = z
+  .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(20_000) }))
+  .max(MAX_MESSAGES);
 
-/** Sends one test message to the site's assistant and appends its reply to the thread. */
-export async function testChatAction(siteId: string, prev: TestChatState, formData: FormData): Promise<TestChatState> {
+/** Sends one test message to the site's assistant and returns its reply; the page appends it to its thread. */
+export async function testChatAction(siteId: string, input: TestChatInput): Promise<TestChatResult> {
   const user = await requireUser();
   let site;
   try {
@@ -52,31 +49,30 @@ export async function testChatAction(siteId: string, prev: TestChatState, formDa
     if (err instanceof NotFoundError) notFound();
     throw err;
   }
-  const message = String(formData.get("message") ?? "").trim();
-  const pageId = String(formData.get("pageId") ?? "") || null;
-  const rawWeight = String(formData.get("sourceWeight") ?? "");
-  const sourceWeight = rawWeight === "" ? null : Number(rawWeight);
-  // The previous state comes from the browser: only a well-formed thread is kept, and only its text goes to the model.
-  const parsed = threadSchema.safeParse(Array.isArray(prev?.messages) ? prev.messages.slice(-MAX_MESSAGES) : []);
-  const thread: TestMessage[] = parsed.success ? parsed.data : [];
-  const history = thread.map((m) => ({ role: m.role, content: m.content }));
+  const message = String(input?.message ?? "").trim();
+  const pageId = typeof input?.pageId === "string" && input.pageId !== "" ? input.pageId : null;
+  const sourceWeight = input?.sourceWeight ?? null;
+  if (sourceWeight !== null && !isSourceWeight(sourceWeight)) return { error: "Choose one of the answer sources." };
+  // From the browser: a malformed history is dropped rather than trusted.
+  const parsed = historySchema.safeParse(Array.isArray(input?.history) ? input.history.slice(-MAX_MESSAGES) : []);
+  const history = parsed.success ? parsed.data : [];
 
-  if (sourceWeight !== null && !isSourceWeight(sourceWeight)) {
-    return { messages: thread, error: "Choose one of the answer sources.", draft: message };
-  }
   let out;
   try {
     out = await testChat({ siteId: site.id, userId: user.id, message, history, pageId, sourceWeight });
   } catch (err) {
     console.error("test chat error", { siteId: site.id }, err);
-    return { messages: thread, error: "Something went wrong. Try again in a moment.", draft: message };
+    return { error: "Something went wrong. Try again in a moment." };
   }
-  if ("error" in out) return { messages: thread, error: out.error, draft: message };
+  if ("error" in out) return { error: out.error };
   return {
-    messages: [
-      ...thread,
-      { role: "user", content: message },
-      { role: "assistant", content: out.answer, images: out.images, sources: out.sources, sourceWeight: out.sourceWeight },
-    ],
+    reply: {
+      role: "assistant",
+      content: out.answer,
+      images: out.images,
+      sources: out.sources,
+      page: out.page,
+      sourceWeight: out.sourceWeight,
+    },
   };
 }

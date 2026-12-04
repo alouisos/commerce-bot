@@ -36,6 +36,11 @@ export type Answer = {
   usage: TokenUsage;
 };
 
+/** The images the model may show, as listed under IMAGES: each image hit with its caption (or title). */
+export function imageEntries(hits: KnowledgeHit[]): { id: string; caption: string }[] {
+  return hits.filter((h) => h.kind === "image").map((h) => ({ id: h.sourceId, caption: h.caption ?? h.title }));
+}
+
 /**
  * Searches the site's knowledge, asks the model and streams the visible text to `onDelta` (image markers
  * held back). Throws when the model fails; the caller decides on a fallback and records usage.
@@ -47,7 +52,7 @@ export async function generateAnswer(
 ): Promise<Answer> {
   const weight = req.sourceWeight ?? toSourceWeight(site.sourceWeight);
   const hits = await searchKnowledge(site.id, `${req.message} ${req.page.title}`, SEARCH_K, undefined, { weight });
-  const imageHits = hits.filter((h) => h.kind === "image").map((h) => ({ id: h.sourceId, caption: h.caption ?? h.title }));
+  const imageHits = imageEntries(hits);
   const reply = streamModelReply({
     system: buildSystemPrompt({ ...site, sourceWeight: weight }),
     history: req.history,
