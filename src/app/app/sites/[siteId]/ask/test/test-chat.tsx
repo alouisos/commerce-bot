@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useState, type KeyboardEvent } from "react";
+import { useState, useTransition, type FormEvent, type KeyboardEvent } from "react";
 import { Markdown } from "@/components/Markdown";
-import { testChatAction, type TestChatState } from "./actions";
+import { testChatAction, type TestMessage } from "./actions";
 
 /** Enter sends; Shift+Enter makes a new line. */
 function sendOnEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -12,6 +12,74 @@ function sendOnEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
 }
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
+
+/**
+ * Exactly the text the assistant was given, as plain text (it is crawled or uploaded content, never markup),
+ * behind a native disclosure that is closed until asked for.
+ */
+function Passage({ text, truncated, label }: { text: string; truncated: boolean; label: string }) {
+  return (
+    <details className="passage">
+      <summary>
+        <span className="passage-show">Show passage</span>
+        <span className="passage-hide">Hide passage</span>
+        <span className="sr-only"> from {label}</span>
+      </summary>
+      <pre className="passage-text" tabIndex={0} aria-label={`Passage from ${label}`}>
+        {text}
+      </pre>
+      {truncated && <p className="field-hint">…truncated: the assistant was given more than is shown here.</p>}
+    </details>
+  );
+}
+
+/** What a reply was written from: each source with its passage, then the page the visitor was on. */
+export function ReplySources({ reply }: { reply: TestMessage }) {
+  const sources = reply.sources ?? [];
+  const count = sources.length + (reply.page ? 1 : 0);
+  if (count === 0) return null;
+  return (
+    <details className="test-sources">
+      <summary>What the assistant was given ({count})</summary>
+      <ol aria-label="Sources">
+        {sources.map((s, j) => (
+          <li key={j}>
+            <div className="test-source-row">
+              <span className="badge">{s.origin === "website" ? "Website page" : "Knowledge base"}</span>
+              {s.url ? (
+                <a href={s.url} target="_blank" rel="noopener noreferrer">
+                  {s.title}
+                </a>
+              ) : (
+                <span>{s.title}</span>
+              )}
+              <span className="test-score" title={`Similarity ${s.score.toFixed(3)}`}>
+                {percent(s.relative)}
+              </span>
+            </div>
+            {s.imageCaption !== undefined && <p className="field-hint">Image caption it saw: {s.imageCaption}</p>}
+            <Passage text={s.passage} truncated={s.truncated} label={s.title} />
+          </li>
+        ))}
+        {reply.page && (
+          <li>
+            <div className="test-source-row">
+              <span className="badge">Current page</span>
+              <a href={reply.page.url} target="_blank" rel="noopener noreferrer">
+                {reply.page.title || reply.page.url}
+              </a>
+            </div>
+            <Passage text={reply.page.passage} truncated={reply.page.truncated} label="the current page" />
+          </li>
+        )}
+      </ol>
+      <p className="field-hint">
+        Knowledge matches best first, each as a share of the best one, then the page the visitor was pretended to be
+        on. Each passage is the exact text the assistant received.
+      </p>
+    </details>
+  );
+}
 
 export function TestChat({
   siteId,
@@ -30,19 +98,41 @@ export function TestChat({
   messageMax: number;
   disabled?: boolean;
 }) {
-  const [state, action, pending] = useActionState<TestChatState, FormData>(testChatAction.bind(null, siteId), {
-    messages: [],
-  });
-  // Controlled, so they stay as chosen when the form resets after each message.
+  // The thread lives only here. Each message sends the earlier turns as text; sources and passages stay here.
+  const [messages, setMessages] = useState<TestMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
   const [pageId, setPageId] = useState("");
   const [weight, setWeight] = useState("");
   const labelOf = (w: number | undefined) => weights.find((o) => o.value === w)?.label ?? "";
 
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const message = draft.trim();
+    if (!message || pending) return;
+    startTransition(async () => {
+      const out = await testChatAction(siteId, {
+        message,
+        history: messages.map((m) => ({ role: m.role, content: m.content })),
+        pageId: pageId || null,
+        sourceWeight: weight === "" ? null : Number(weight),
+      });
+      if ("error" in out) {
+        setError(out.error);
+        return;
+      }
+      setError(null);
+      setDraft("");
+      setMessages((ms) => [...ms, { role: "user", content: message }, out.reply]);
+    });
+  }
+
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      {state.messages.length > 0 && (
+      {messages.length > 0 && (
         <ol className="flex flex-col gap-3" aria-label="Test conversation">
-          {state.messages.map((m, i) => (
+          {messages.map((m, i) => (
             <li key={i} className={m.role === "user" ? "msg msg-visitor" : "msg msg-bot"}>
               <div className="msg-who">
                 {m.role === "user" ? "You, as a visitor" : botName}
@@ -63,31 +153,7 @@ export function TestChat({
                       ))}
                     </div>
                   )}
-                  {m.sources && m.sources.length > 0 && (
-                    <details className="test-sources">
-                      <summary>Sources searched ({m.sources.length})</summary>
-                      <ol aria-label="Sources">
-                        {m.sources.map((s, j) => (
-                          <li key={j}>
-                            <span className="badge">{s.origin === "website" ? "Website page" : "Knowledge base"}</span>
-                            {s.url ? (
-                              <a href={s.url} target="_blank" rel="noopener noreferrer">
-                                {s.title}
-                              </a>
-                            ) : (
-                              <span>{s.title}</span>
-                            )}
-                            <span className="test-score" title={`Similarity ${s.score.toFixed(3)}`}>
-                              {percent(s.relative)}
-                            </span>
-                          </li>
-                        ))}
-                      </ol>
-                      <p className="field-hint">
-                        The best matches the assistant was given, best first, with each match as a share of the best one.
-                      </p>
-                    </details>
-                  )}
+                  <ReplySources reply={m} />
                 </>
               )}
             </li>
@@ -99,7 +165,7 @@ export function TestChat({
           {botName} is writing…
         </p>
       )}
-      <form action={action} className="panel">
+      <form onSubmit={submit} className="panel">
         <div className="panel-body form-stack">
           <div className="field-row">
             <div className="field">
@@ -135,22 +201,23 @@ export function TestChat({
             </div>
           </div>
           <div className="field">
-            <label htmlFor="test-message">{state.messages.length > 0 ? "Reply as the visitor" : "Your message, as a visitor"}</label>
+            <label htmlFor="test-message">{messages.length > 0 ? "Reply as the visitor" : "Your message, as a visitor"}</label>
             <textarea
               id="test-message"
               name="message"
               required
               rows={3}
               maxLength={messageMax}
-              defaultValue={state.draft ?? ""}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
               placeholder="Which shampoo suits colour-treated hair?"
               onKeyDown={sendOnEnter}
               disabled={disabled}
             />
           </div>
-          {state.error && (
+          {error && (
             <p role="alert" className="notice notice-warn text-sm">
-              {state.error}
+              {error}
             </p>
           )}
           <button type="submit" disabled={pending || disabled} className="btn-primary self-start">

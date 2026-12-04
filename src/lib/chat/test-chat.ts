@@ -9,11 +9,14 @@ import { ownerAiBlocked, recordModelUsage } from "@/lib/usage/meter";
 import { hit } from "@/lib/usage/rate-limit";
 import { isUuid } from "@/lib/widget/conversation";
 import { LIMITS, type PageContext, type WidgetImage } from "@/shared/widget-protocol";
-import { generateAnswer, type AnswerSite } from "./answer";
+import { generateAnswer, imageEntries, type AnswerSite } from "./answer";
+import { pageSection } from "./prompt";
 import { isWebsitePage, toSourceWeight, type SourceWeight } from "./sources";
 
 export type TestTurn = { role: "user" | "assistant"; content: string };
-export type TestSource = {
+/** Text the model was given, as it was given; cut at PASSAGE_MAX characters (then `truncated`). */
+export type TestPassage = { passage: string; truncated: boolean };
+export type TestSource = TestPassage & {
   title: string;
   url: string | null;
   /** Where the source comes from: the owner's knowledge base or a crawled page of the website. */
@@ -22,13 +25,31 @@ export type TestSource = {
   score: number;
   /** The score as a share of the best source's (1 for the best). */
   relative: number;
+  /** An image: the caption the model saw for it under IMAGES. */
+  imageCaption?: string;
 };
-export type TestReply = { answer: string; images: WidgetImage[]; sources: TestSource[]; sourceWeight: SourceWeight };
+export type TestReply = {
+  answer: string;
+  images: WidgetImage[];
+  sources: TestSource[];
+  /** The PAGE section: the page the visitor was pretended to be on, as the model got it. */
+  page: TestPassage & { title: string; url: string };
+  sourceWeight: SourceWeight;
+};
 
 /** Same as the live chat's history. */
 const HISTORY_TURNS = 20;
 const PER_HOUR = 60;
 const PAGE_LIST_MAX = 500;
+/**
+ * Passages go back to the page with each reply. Knowledge chunks are at most 3,200 characters and page text
+ * 4,000, so this cuts only an unusually long PAGE section.
+ */
+export const PASSAGE_MAX = 5_000;
+
+function passage(text: string): TestPassage {
+  return text.length > PASSAGE_MAX ? { passage: text.slice(0, PASSAGE_MAX), truncated: true } : { passage: text, truncated: false };
+}
 
 export const TEST_CHAT_ERRORS = {
   empty: "Type a message.",
@@ -157,13 +178,24 @@ export async function testChat(
   }
   await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", model: answer.model, usage: answer.usage, now });
 
+  // What each source put in front of the model: its KNOWLEDGE text (the hit's content, exactly as passed),
+  // and for an image the caption listed under IMAGES. The same hits and helpers built the model's context.
   const best = Math.max(0, ...answer.hits.map((h) => h.score));
+  const captions = new Map(imageEntries(answer.hits).map((i) => [i.id, i.caption]));
   const sources: TestSource[] = answer.hits.map((h) => ({
     title: h.title,
     url: h.url,
     origin: isWebsitePage(h.kind) ? "website" : "knowledge",
     score: h.score,
     relative: best > 0 ? h.score / best : 0,
+    ...passage(h.content),
+    ...(captions.has(h.sourceId) ? { imageCaption: captions.get(h.sourceId) } : {}),
   }));
-  return { answer: answer.text, images: answer.images, sources, sourceWeight };
+  return {
+    answer: answer.text,
+    images: answer.images,
+    sources,
+    page: { title: page.title, url: page.url, ...passage(pageSection(page)) },
+    sourceWeight,
+  };
 }

@@ -1155,15 +1155,47 @@ html:has(.cx) {
   }
   .test-sources li {
     display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    overflow-wrap: anywhere;
+  }
+  .test-source-row {
+    display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-    overflow-wrap: anywhere;
   }
   .test-score {
     margin-left: auto;
     color: var(--ink-subtle);
     font-variant-numeric: tabular-nums;
+  }
+  /* The exact passage a source gave the assistant: plain text, line breaks kept, scrolling past 16rem. */
+  .passage > summary {
+    width: fit-content;
+    font-size: 0.8125rem;
+  }
+  .passage[open] .passage-show,
+  .passage:not([open]) .passage-hide {
+    display: none;
+  }
+  .passage-text {
+    max-height: 16rem;
+    overflow: auto;
+    margin-top: 0.35rem;
+    padding: 0.6rem 0.75rem;
+    background: var(--g0);
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .passage-text:focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 2px;
   }
 
   /* --- website list ------------------------------------------------------ */
