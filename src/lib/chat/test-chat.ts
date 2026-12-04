@@ -4,12 +4,16 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, kbChunks, kbSources, sites } from "@/db/schema";
+import { chosenModel, isModelChoice } from "@/lib/ai/models";
+import { costMicros } from "@/lib/ai/pricing";
 import { normalizeUrl } from "@/lib/crawl/discover";
+import { env } from "@/lib/env";
 import { ownerAiBlocked, recordModelUsage } from "@/lib/usage/meter";
 import { hit } from "@/lib/usage/rate-limit";
 import { isUuid } from "@/lib/widget/conversation";
 import { LIMITS, type PageContext, type WidgetImage } from "@/shared/widget-protocol";
 import { generateAnswer, imageEntries, type AnswerSite } from "./answer";
+import { ModelEmptyReplyError } from "./model";
 import { pageSection } from "./prompt";
 import { isWebsitePage, toSourceWeight, type SourceWeight } from "./sources";
 import { toAnswerStyle, type AnswerStyle } from "./style";
@@ -37,6 +41,10 @@ export type TestReply = {
   page: TestPassage & { title: string; url: string };
   sourceWeight: SourceWeight;
   answerStyle: AnswerStyle;
+  /** The model that answered. */
+  model: string;
+  /** What this reply cost, in micro-USD. */
+  costMicros: number;
 };
 
 /** Same as the live chat's history. */
@@ -129,9 +137,9 @@ function cleanHistory(history: TestTurn[]): TestTurn[] {
 }
 
 /**
- * One test message to the site's assistant. `sourceWeight` and `answerStyle` try other answer sources or
- * another answer style for this reply without changing the settings; `pageId` is a crawled page the visitor
- * is pretended to be on.
+ * One test message to the site's assistant. `sourceWeight`, `answerStyle` and `model` try other answer
+ * sources, another answer style or another model for this reply without changing the settings; `pageId` is a
+ * crawled page the visitor is pretended to be on.
  */
 export async function testChat(
   input: {
@@ -142,6 +150,8 @@ export async function testChat(
     pageId?: string | null;
     sourceWeight?: number | null;
     answerStyle?: AnswerStyle | null;
+    /** One of MODEL_CHOICES; anything else is the site's chat model. */
+    model?: string | null;
   },
   opts: { now?: Date } = {},
 ): Promise<TestReply | { error: string }> {
@@ -167,6 +177,7 @@ export async function testChat(
   const sourceWeight =
     input.sourceWeight === null || input.sourceWeight === undefined ? toSourceWeight(site.sourceWeight) : toSourceWeight(input.sourceWeight);
   const answerStyle = toAnswerStyle(input.answerStyle ?? site.answerStyle);
+  const model = chosenModel(isModelChoice(input.model) ? input.model : site.chatModel, env.CHAT_MODEL);
 
   let answer;
   try {
@@ -177,9 +188,16 @@ export async function testChat(
       visit: { summary: null, startedFrom: null },
       sourceWeight,
       answerStyle,
+      model,
     });
   } catch (err) {
     console.error("test chat model error", { siteId: site.id }, err);
+    // A reply that spent the output limit before writing anything still cost its tokens.
+    if (err instanceof ModelEmptyReplyError) {
+      await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", model: err.model, usage: err.usage, now }).catch(
+        (meterErr: unknown) => console.error("test chat usage not recorded", { siteId: site.id }, meterErr),
+      );
+    }
     return { error: TEST_CHAT_ERRORS.failed };
   }
   await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", model: answer.model, usage: answer.usage, now });
@@ -204,5 +222,7 @@ export async function testChat(
     page: { title: page.title, url: page.url, ...passage(pageSection(page)) },
     sourceWeight,
     answerStyle,
+    model: answer.model,
+    costMicros: costMicros(answer.model, answer.usage),
   };
 }

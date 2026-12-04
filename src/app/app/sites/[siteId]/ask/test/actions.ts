@@ -3,6 +3,7 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { requireSiteAccess } from "@/lib/access";
+import { isModelChoice } from "@/lib/ai/models";
 import { testChat, type TestReply, type TestSource } from "@/lib/chat/test-chat";
 import { isSourceWeight } from "@/lib/chat/sources";
 import { isAnswerStyle, type AnswerStyle } from "@/lib/chat/style";
@@ -22,6 +23,9 @@ export type TestMessage = {
   sourceWeight?: number;
   /** The answer style this reply was written in. */
   answerStyle?: AnswerStyle;
+  /** The model that wrote this reply, and what the reply cost (micro-USD). */
+  model?: string;
+  costMicros?: number;
 };
 
 /**
@@ -34,6 +38,7 @@ export type TestChatInput = {
   pageId?: string | null;
   sourceWeight?: number | null;
   answerStyle?: string | null;
+  model?: string | null;
 };
 export type TestChatResult = { reply: TestMessage } | { error: string };
 
@@ -59,13 +64,15 @@ export async function testChatAction(siteId: string, input: TestChatInput): Prom
   if (sourceWeight !== null && !isSourceWeight(sourceWeight)) return { error: "Choose one of the answer sources." };
   const answerStyle = input?.answerStyle ?? null;
   if (answerStyle !== null && !isAnswerStyle(answerStyle)) return { error: "Choose one of the answer styles." };
+  const model = input?.model ?? null;
+  if (model !== null && !isModelChoice(model)) return { error: "Choose one of the models." };
   // From the browser: a malformed history is dropped rather than trusted.
   const parsed = historySchema.safeParse(Array.isArray(input?.history) ? input.history.slice(-MAX_MESSAGES) : []);
   const history = parsed.success ? parsed.data : [];
 
   let out;
   try {
-    out = await testChat({ siteId: site.id, userId: user.id, message, history, pageId, sourceWeight, answerStyle });
+    out = await testChat({ siteId: site.id, userId: user.id, message, history, pageId, sourceWeight, answerStyle, model });
   } catch (err) {
     console.error("test chat error", { siteId: site.id }, err);
     return { error: "Something went wrong. Try again in a moment." };
@@ -80,6 +87,8 @@ export async function testChatAction(siteId: string, input: TestChatInput): Prom
       page: out.page,
       sourceWeight: out.sourceWeight,
       answerStyle: out.answerStyle,
+      model: out.model,
+      costMicros: out.costMicros,
     },
   };
 }

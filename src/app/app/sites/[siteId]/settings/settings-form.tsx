@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
+import { MODEL_OPTIONS, type ModelChoice } from "@/lib/ai/models";
 import { PERSONALITIES, PERSONALITY_NOTES_MAX, PERSONALITY_PRESETS, type Personality } from "@/lib/chat/personality";
 import { SOURCE_WEIGHT_OPTIONS } from "@/lib/chat/sources";
 import { ANSWER_STYLE_OPTIONS, type AnswerStyle } from "@/lib/chat/style";
@@ -22,6 +23,9 @@ type Initial = {
   proactivity: Proactivity;
   sourceWeight: number;
   answerStyle: AnswerStyle;
+  /** The model in effect (the stored choice, else the server default); null when that isn't a choice. */
+  chatModel: ModelChoice | null;
+  suggestionModel: ModelChoice | null;
 };
 
 const perVisit = (level: "gentle" | "active" | "eager") => PRESETS[level]!.maxPerVisit;
@@ -193,6 +197,44 @@ export function SettingsForm({ siteId, initial }: { siteId: string; initial: Ini
                   label={o.label}
                   help={o.help}
                   defaultChecked={initial.answerStyle === o.value}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <fieldset aria-describedby="chat-model-help">
+            <legend>AI model for chat replies</legend>
+            <p id="chat-model-help" className="field-hint">
+              The model that answers your visitors. A reply costs about $0.03 with Sonnet and about $0.002 with Haiku.
+              Compare them on your own questions first: Ask, Test the assistant, &quot;Try with model&quot;.
+            </p>
+            <div className="choices">
+              {MODEL_OPTIONS.map((o) => (
+                <Choice
+                  key={o.value}
+                  name="chatModel"
+                  value={o.value}
+                  label={o.label}
+                  help={o.help}
+                  defaultChecked={initial.chatModel === o.value}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <fieldset aria-describedby="suggestion-model-help">
+            <legend>AI model for suggestions</legend>
+            <p id="suggestion-model-help" className="field-hint">
+              The model that writes the short suggestion bubbles on your pages. Each is one line, written once per
+              page and reused for a week, so Haiku is usually enough. Changing it rewrites the suggestions.
+            </p>
+            <div className="choices">
+              {MODEL_OPTIONS.map((o) => (
+                <Choice
+                  key={o.value}
+                  name="suggestionModel"
+                  value={o.value}
+                  label={o.label}
+                  help={o.help}
+                  defaultChecked={initial.suggestionModel === o.value}
                 />
               ))}
             </div>

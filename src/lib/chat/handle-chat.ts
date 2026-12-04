@@ -23,6 +23,7 @@ import { pageSchema, testKeySchema, visitSchema } from "@/lib/widget/schemas";
 import { isValidTestKey } from "@/lib/widget/test-mode";
 import { LIMITS, type ChatEvent } from "@/shared/widget-protocol";
 import { generateAnswer, type Answer } from "./answer";
+import { ModelEmptyReplyError } from "./model";
 import type { ModelRequest } from "./model";
 
 const HISTORY_LIMIT = 20;
@@ -223,6 +224,12 @@ async function runModelReply(
       (text) => sse.send({ type: "delta", text }),
     );
   } catch (err) {
+    // A reply that spent the output limit before writing anything still cost its tokens.
+    if (err instanceof ModelEmptyReplyError) {
+      await recordModelUsage({ accountId: site.accountId, siteId: site.id, kind: "chat", model: err.model, usage: err.usage }).catch(
+        (meterErr: unknown) => console.error("chat usage not recorded", { siteId: site.id, conversationId }, meterErr),
+      );
+    }
     await sendFallback(err);
     return;
   }

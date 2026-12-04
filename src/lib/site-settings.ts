@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { accounts, siteGreetings, sites, type Account, type Site } from "@/db/schema";
+import { MODEL_CHOICES } from "@/lib/ai/models";
 import { PERSONALITIES, PERSONALITY_NOTES_MAX } from "@/lib/chat/personality";
 import { ANSWER_STYLES } from "@/lib/chat/style";
 import { ValidationError } from "@/lib/errors";
@@ -56,6 +57,15 @@ export const siteSettingsSchema = z.object({
     (v) => (v === "" ? undefined : v),
     z.enum(ANSWER_STYLES, { error: "Choose an answer style" }).optional(),
   ),
+  /** The models for chat replies and for suggestions (src/lib/ai/models.ts); left as they are when not sent. */
+  chatModel: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(MODEL_CHOICES, { error: "Choose a model for chat replies" }).optional(),
+  ),
+  suggestionModel: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z.enum(MODEL_CHOICES, { error: "Choose a model for suggestions" }).optional(),
+  ),
 });
 
 export type SiteSettingsInput = z.infer<typeof siteSettingsSchema>;
@@ -81,6 +91,8 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
         proactivity: s.proactivity,
         ...(s.sourceWeight !== undefined ? { sourceWeight: s.sourceWeight } : {}),
         ...(s.answerStyle !== undefined ? { answerStyle: s.answerStyle } : {}),
+        ...(s.chatModel !== undefined ? { chatModel: s.chatModel } : {}),
+        ...(s.suggestionModel !== undefined ? { suggestionModel: s.suggestionModel } : {}),
       })
       .where(eq(sites.id, siteId));
     await tx.delete(siteGreetings).where(eq(siteGreetings.siteId, siteId));
@@ -88,8 +100,9 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
       await tx.insert(siteGreetings).values(s.greetings.map((g) => ({ siteId, ...g })));
     }
   });
-  // Guardrails, the personality, the answer sources or the answer style may have changed (suggestions are
-  // written from the same knowledge and labelled context); suggestions written under the old ones are dropped.
+  // Guardrails, the personality, the answer sources, the answer style or the suggestion model may have changed
+  // (suggestions are written from the same knowledge and labelled context); suggestions written under the old
+  // ones are dropped.
   await clearPromptCache(siteId);
 }
 

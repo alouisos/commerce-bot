@@ -5,7 +5,7 @@ vi.mock("@/lib/env", () => ({ env }));
 const stream = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ai/anthropic", () => ({ getAnthropic: () => ({ beta: { messages: { stream } } }) }));
 
-import { buildMessages, streamModelReply, type ModelRequest } from "@/lib/chat/model";
+import { buildMessages, ModelEmptyReplyError, streamModelReply, type ModelRequest } from "@/lib/chat/model";
 
 const req: ModelRequest = {
   system: "SYS",
@@ -76,7 +76,7 @@ describe("streamModelReply", () => {
     const arg = stream.mock.calls[0][0];
     expect(arg).toMatchObject({
       model: "claude-opus-5-5",
-      max_tokens: 8000,
+      max_tokens: 2000,
       output_config: { effort: "low" },
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
@@ -114,6 +114,62 @@ describe("streamModelReply", () => {
     const reply = streamModelReply(req);
     await collect(reply.textStream);
     await expect(reply.done).rejects.toThrow(/declined/);
+  });
+
+  it("answers with the requested model; Haiku gets no server-side fallback fields", async () => {
+    const final = { stop_reason: "end_turn", content: [{ type: "text", text: "ok" }], usage: { input_tokens: 1, output_tokens: 1 } };
+    stream.mockReturnValueOnce(fakeStream([textDelta("ok")], { ...final, model: "claude-haiku-5-5" }));
+    const haiku = streamModelReply({ ...req, model: "claude-haiku-5-5" });
+    await collect(haiku.textStream);
+    expect((await haiku.done).model).toBe("claude-haiku-5-5");
+    const haikuArg = stream.mock.calls[0][0];
+    expect(haikuArg).toMatchObject({ model: "claude-haiku-5-5", max_tokens: 2000, output_config: { effort: "low" } });
+    expect(haikuArg).not.toHaveProperty("fallbacks");
+    expect(haikuArg).not.toHaveProperty("betas");
+
+    stream.mockReturnValueOnce(fakeStream([textDelta("ok")], { ...final, model: "claude-sonnet-5-5" }));
+    const sonnet = streamModelReply({ ...req, model: "claude-sonnet-5-5" });
+    await collect(sonnet.textStream);
+    expect(stream.mock.calls[1][0]).toMatchObject({
+      model: "claude-sonnet-5-5",
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+    });
+  });
+
+  it("a reply cut at the output limit before any text rejects with its usage, so it can still be billed", async () => {
+    stream.mockReturnValue(
+      fakeStream([], {
+        model: "claude-sonnet-5-5",
+        stop_reason: "max_tokens",
+        content: [{ type: "thinking", thinking: "" }],
+        usage: { input_tokens: 9000, output_tokens: 2000 },
+      }),
+    );
+    const reply = streamModelReply(req);
+    await collect(reply.textStream);
+    const err = await reply.done.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ModelEmptyReplyError);
+    expect(err).toMatchObject({
+      model: "claude-sonnet-5-5",
+      usage: { inputTokens: 9000, outputTokens: 2000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    });
+  });
+
+  it("a reply cut at the output limit after some text keeps the text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stream.mockReturnValue(
+      fakeStream([textDelta("Long answer")], {
+        stop_reason: "max_tokens",
+        content: [{ type: "text", text: "Long answer" }],
+        usage: { input_tokens: 1, output_tokens: 2000 },
+      }),
+    );
+    const reply = streamModelReply(req);
+    await collect(reply.textStream);
+    expect((await reply.done).text).toBe("Long answer");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("fake model yields three chunks with zero usage and no network", async () => {

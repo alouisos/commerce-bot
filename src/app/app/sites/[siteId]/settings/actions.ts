@@ -64,6 +64,8 @@ export async function saveSettingsAction(
       proactivity: String(formData.get("proactivity") ?? ""),
       sourceWeight: formData.get("sourceWeight") === null ? undefined : String(formData.get("sourceWeight")),
       answerStyle: formData.get("answerStyle") === null ? undefined : String(formData.get("answerStyle")),
+      chatModel: formData.get("chatModel") === null ? undefined : String(formData.get("chatModel")),
+      suggestionModel: formData.get("suggestionModel") === null ? undefined : String(formData.get("suggestionModel")),
     }),
   );
 }

@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { conversations, messages, monthlyUsage, promptImpressions, usageEvents } from "@/db/schema";
+import { conversations, messages, monthlyUsage, promptImpressions, sites, usageEvents } from "@/db/schema";
 import { COPY } from "@/lib/copy/defaults";
 import { replaceChunks } from "@/lib/kb/store";
 import { monthKey } from "@/lib/usage/meter";
-import type { ModelReply, ModelRequest } from "@/lib/chat/model";
+import { ModelEmptyReplyError, type ModelReply, type ModelRequest } from "@/lib/chat/model";
 import type { ChatEvent, PageContext } from "@/shared/widget-protocol";
 import { hit } from "@/lib/usage/rate-limit";
 import { makeAccount, makeConversation, makeImpression, makeMessage, makeSite, makeSource } from "../helpers/factories";
@@ -337,6 +337,38 @@ describe("POST /api/widget/chat", () => {
     expect(events.map((e) => e.type)).toEqual(["start", "fallback"]);
     expect(events[1].type === "fallback" && events[1].text).toBe(COPY.el.fallback);
     expect(model.calls).toHaveLength(0);
+  });
+
+  it("a reply that spent the output limit before writing anything gets the fallback and is still billed", async () => {
+    const { site } = await setup();
+    const usage = { ...zero, inputTokens: 9000, outputTokens: 2000 };
+    model.override = () => {
+      const done = Promise.reject(new ModelEmptyReplyError("claude-sonnet-5-5", usage));
+      done.catch(() => {});
+      return { textStream: (async function* () {})(), done };
+    };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { events } = await send(site.publicKey);
+    expect(events.map((e) => e.type)).toEqual(["start", "fallback"]);
+    const cid = events[0].type === "start" ? events[0].cid : "";
+    expect((await messagesOf(cid)).map((m) => [m.role, m.kind])).toEqual([
+      ["visitor", "chat"],
+      ["bot", "fallback"],
+    ]);
+    const [event] = await db.select().from(usageEvents);
+    expect(event).toMatchObject({ kind: "chat", model: "claude-sonnet-5-5", inputTokens: 9000, outputTokens: 2000, costMicros: 38000 });
+    errors.mockRestore();
+  });
+
+  it("answers with the site's chosen chat model, the server default when it has none", async () => {
+    const { site } = await setup();
+    await send(site.publicKey);
+    expect(model.calls[0].model).toBe("claude-sonnet-5-5");
+    await db.update(sites).set({ chatModel: "claude-haiku-5-5" }).where(eq(sites.id, site.id));
+    await send(site.publicKey, { message: "And for curly hair?" });
+    expect(model.calls[1].model).toBe("claude-haiku-5-5");
+    const events = await db.select().from(usageEvents).orderBy(asc(usageEvents.createdAt));
+    expect(events.map((e) => e.model)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
   });
 
   it("a model error mid-stream sends a fallback and saves a fallback message", async () => {

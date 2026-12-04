@@ -1,7 +1,9 @@
 // One assistant reply: knowledge search, prompt, model, image markers. Shared by the live widget chat and the
 // owner's test chat, so what the owner tries is what visitors get.
 import type { Site } from "@/db/schema";
+import { chosenModel } from "@/lib/ai/models";
 import type { TokenUsage } from "@/lib/ai/pricing";
+import { env } from "@/lib/env";
 import { searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
 import { appBaseUrl } from "@/lib/widget/config";
 import type { PageContext, WidgetImage } from "@/shared/widget-protocol";
@@ -15,7 +17,7 @@ export const SEARCH_K = 6;
 
 export type AnswerSite = Pick<
   Site,
-  "id" | "publicKey" | "name" | "botName" | "guardrails" | "personality" | "personalityNotes" | "sourceWeight" | "answerStyle"
+  "id" | "publicKey" | "name" | "botName" | "guardrails" | "personality" | "personalityNotes" | "sourceWeight" | "answerStyle" | "chatModel"
 >;
 
 export type AnswerRequest = {
@@ -27,6 +29,8 @@ export type AnswerRequest = {
   sourceWeight?: SourceWeight;
   /** Overrides the site's answer style for this reply only (the owner's test chat). */
   answerStyle?: AnswerStyle;
+  /** Overrides the site's chat model for this reply only (the owner's test chat). */
+  model?: string;
 };
 
 export type Answer = {
@@ -61,6 +65,7 @@ export async function generateAnswer(
     history: req.history,
     message: req.message,
     context: buildContext(req.page, hits, imageHits, req.visit),
+    model: req.model ?? chosenModel(site.chatModel, env.CHAT_MODEL),
   });
   reply.done.catch(() => {});
   const filter = createMarkerFilter();
