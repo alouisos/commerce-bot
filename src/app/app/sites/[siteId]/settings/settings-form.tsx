@@ -2,6 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { PERSONALITIES, PERSONALITY_NOTES_MAX, PERSONALITY_PRESETS, type Personality } from "@/lib/chat/personality";
+import { SOURCE_WEIGHT_OPTIONS } from "@/lib/chat/sources";
 import { PRESETS } from "@/shared/prompt-rules";
 import type { Proactivity } from "@/shared/widget-protocol";
 import { saveSettingsAction, type SettingsState } from "./actions";
@@ -18,6 +19,7 @@ type Initial = {
   allowedOrigins: string[];
   greetings: { language: string; message: string }[];
   proactivity: Proactivity;
+  sourceWeight: number;
 };
 
 const perVisit = (level: "gentle" | "active" | "eager") => PRESETS[level]!.maxPerVisit;
@@ -150,6 +152,30 @@ export function SettingsForm({ siteId, initial }: { siteId: string; initial: Ini
               placeholder="e.g. Never give medical advice; suggest seeing a dermatologist."
             />
           </div>
+        </div>
+
+        <div className="settings-group">
+          <h4>Answers</h4>
+          <fieldset aria-describedby="source-weight-help">
+            <legend>Answer sources</legend>
+            <p id="source-weight-help" className="field-hint">
+              Where the bot looks first: your knowledge base (the documents, notes and images you added) or your
+              website&apos;s pages. It also decides which one wins when they disagree. To compare them without saving,
+              use Ask, Test the assistant.
+            </p>
+            <div className="choices">
+              {SOURCE_WEIGHT_OPTIONS.map((o) => (
+                <Choice
+                  key={o.value}
+                  name="sourceWeight"
+                  value={String(o.value)}
+                  label={o.label}
+                  help={o.help}
+                  defaultChecked={initial.sourceWeight === o.value}
+                />
+              ))}
+            </div>
+          </fieldset>
         </div>
 
         <div className="settings-group">

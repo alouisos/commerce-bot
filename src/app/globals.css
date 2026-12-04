@@ -1127,6 +1127,45 @@ html:has(.cx) {
     text-transform: none;
   }
 
+  /* Test the assistant: a reply's images and the sources it was given. */
+  .test-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .test-images img {
+    max-width: 12rem;
+    max-height: 12rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-lg);
+    object-fit: cover;
+  }
+  .test-sources {
+    font-size: 0.875rem;
+  }
+  .test-sources summary {
+    cursor: pointer;
+    color: var(--ink-muted);
+  }
+  .test-sources ol {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-block: 0.5rem;
+  }
+  .test-sources li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    overflow-wrap: anywhere;
+  }
+  .test-score {
+    margin-left: auto;
+    color: var(--ink-subtle);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* --- website list ------------------------------------------------------ */
 
   .site-row {

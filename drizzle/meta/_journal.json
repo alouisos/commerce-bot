@@ -162,6 +162,13 @@
       "when": 1794843156698,
       "tag": "0022_fair_living_mummy",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796378584640,
+      "tag": "0023_source_weight",
+      "breakpoints": true
     }
   ]
 }

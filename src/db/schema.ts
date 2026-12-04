@@ -11,6 +11,7 @@ import {
   pgTable,
   primaryKey,
   real,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -61,68 +62,77 @@ export const memberships = pgTable(
   (t) => [uniqueIndex("memberships_account_user_idx").on(t.accountId, t.userId)],
 );
 
-export const sites = pgTable("sites", {
-  id: id(),
-  accountId: uuid("account_id")
-    .notNull()
-    .references(() => accounts.id, { onDelete: "cascade" }),
-  name: text("name").notNull(),
-  baseUrl: text("base_url").notNull(),
-  allowedOrigins: text("allowed_origins").array().notNull().default(sql`'{}'::text[]`),
-  publicKey: text("public_key").notNull().unique(),
-  defaultLanguage: text("default_language").notNull().default("en"),
-  botName: text("bot_name").notNull().default("Assistant"),
-  accentColor: text("accent_color").notNull().default("#1f2937"),
-  corner: text("corner", { enum: ["bottom-right", "bottom-left"] })
-    .notNull()
-    .default("bottom-right"),
-  greetingImageKey: text("greeting_image_key"),
-  guardrails: text("guardrails").notNull().default(""),
-  /** How the bot sounds in its replies and suggestions (see src/lib/chat/personality.ts). */
-  personality: text("personality", { enum: ["friendly", "professional", "playful", "expert", "concise"] })
-    .notNull()
-    .default("friendly"),
-  /** The owner's own words about the bot's personality, added to the preset. Tone only. */
-  personalityNotes: text("personality_notes").notNull().default(""),
-  crawlStatus: text("crawl_status", { enum: ["idle", "crawling", "done", "failed"] })
-    .notNull()
-    .default("idle"),
-  /** Set when a crawl starts; a "crawling" status older than the crawl job's lifetime is stale. */
-  crawlStartedAt: timestamp("crawl_started_at"),
-  lastCrawledAt: timestamp("last_crawled_at"),
-  lastSeenAt: timestamp("last_seen_at"),
-  proactivity: text("proactivity", { enum: ["off", "gentle", "active", "eager"] })
-    .notNull()
-    .default("active"),
-  /** "automatic" takes effect only on plans with autoSendEmails (see effectiveEmailMode). */
-  emailMode: text("email_mode", { enum: ["approval", "automatic"] })
-    .notNull()
-    .default("approval"),
-  emailIntervalDays: integer("email_interval_days").notNull().default(4),
-  emailMaxPerPerson: integer("email_max_per_person").notNull().default(3),
-  emailFromName: text("email_from_name"),
-  emailFromLocal: text("email_from_local").notNull().default("hello"),
-  sendingDomain: text("sending_domain"),
-  sendingDomainId: text("sending_domain_id"),
-  sendingDomainStatus: text("sending_domain_status", { enum: ["none", "pending", "verified", "failed"] })
-    .notNull()
-    .default("none"),
-  retentionMonths: integer("retention_months").notNull().default(24),
-  /** Whether the widget offers visitors the email consent card. */
-  emailAsk: boolean("email_ask").notNull().default(true),
-  consentMode: text("consent_mode", { enum: ["auto", "required", "off"] })
-    .notNull()
-    .default("auto"),
-  /** Follow-up emails to people who bought. Orders from before it was switched on are never imported. */
-  buyerEmails: text("buyer_emails", { enum: ["off", "approval", "automatic"] })
-    .notNull()
-    .default("off"),
-  /** Set when buyerEmails is switched on. */
-  buyerEmailsSince: timestamp("buyer_emails_since"),
-  /** The last time the shop's orders were read for buyers. */
-  ordersPolledAt: timestamp("orders_polled_at"),
-  createdAt: createdAt(),
-});
+export const sites = pgTable(
+  "sites",
+  {
+    id: id(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    baseUrl: text("base_url").notNull(),
+    allowedOrigins: text("allowed_origins").array().notNull().default(sql`'{}'::text[]`),
+    publicKey: text("public_key").notNull().unique(),
+    defaultLanguage: text("default_language").notNull().default("en"),
+    botName: text("bot_name").notNull().default("Assistant"),
+    accentColor: text("accent_color").notNull().default("#1f2937"),
+    corner: text("corner", { enum: ["bottom-right", "bottom-left"] })
+      .notNull()
+      .default("bottom-right"),
+    greetingImageKey: text("greeting_image_key"),
+    guardrails: text("guardrails").notNull().default(""),
+    /** How the bot sounds in its replies and suggestions (see src/lib/chat/personality.ts). */
+    personality: text("personality", { enum: ["friendly", "professional", "playful", "expert", "concise"] })
+      .notNull()
+      .default("friendly"),
+    /** The owner's own words about the bot's personality, added to the preset. Tone only. */
+    personalityNotes: text("personality_notes").notNull().default(""),
+    crawlStatus: text("crawl_status", { enum: ["idle", "crawling", "done", "failed"] })
+      .notNull()
+      .default("idle"),
+    /** Set when a crawl starts; a "crawling" status older than the crawl job's lifetime is stale. */
+    crawlStartedAt: timestamp("crawl_started_at"),
+    lastCrawledAt: timestamp("last_crawled_at"),
+    lastSeenAt: timestamp("last_seen_at"),
+    proactivity: text("proactivity", { enum: ["off", "gentle", "active", "eager"] })
+      .notNull()
+      .default("active"),
+    /** "automatic" takes effect only on plans with autoSendEmails (see effectiveEmailMode). */
+    emailMode: text("email_mode", { enum: ["approval", "automatic"] })
+      .notNull()
+      .default("approval"),
+    emailIntervalDays: integer("email_interval_days").notNull().default(4),
+    emailMaxPerPerson: integer("email_max_per_person").notNull().default(3),
+    emailFromName: text("email_from_name"),
+    emailFromLocal: text("email_from_local").notNull().default("hello"),
+    sendingDomain: text("sending_domain"),
+    sendingDomainId: text("sending_domain_id"),
+    sendingDomainStatus: text("sending_domain_status", { enum: ["none", "pending", "verified", "failed"] })
+      .notNull()
+      .default("none"),
+    retentionMonths: integer("retention_months").notNull().default(24),
+    /** Whether the widget offers visitors the email consent card. */
+    emailAsk: boolean("email_ask").notNull().default(true),
+    consentMode: text("consent_mode", { enum: ["auto", "required", "off"] })
+      .notNull()
+      .default("auto"),
+    /** Follow-up emails to people who bought. Orders from before it was switched on are never imported. */
+    buyerEmails: text("buyer_emails", { enum: ["off", "approval", "automatic"] })
+      .notNull()
+      .default("off"),
+    /** Set when buyerEmails is switched on. */
+    buyerEmailsSince: timestamp("buyer_emails_since"),
+    /** The last time the shop's orders were read for buyers. */
+    ordersPolledAt: timestamp("orders_polled_at"),
+    /**
+     * Which sources the chat leans on (src/lib/chat/sources.ts): -2 the shop's knowledge base first, 0 balanced,
+     * 2 the website's pages first.
+     */
+    sourceWeight: smallint("source_weight").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [check("sites_source_weight_check", sql`${t.sourceWeight} between -2 and 2`)],
+);
 
 export const siteGreetings = pgTable(
   "site_greetings",
@@ -283,7 +293,9 @@ export const usageEvents = pgTable("usage_events", {
     .notNull()
     .references(() => accounts.id, { onDelete: "cascade" }),
   siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
-  kind: text("kind", { enum: ["chat", "image_description", "insights", "prompt", "email", "ask", "buyer_email"] }).notNull(),
+  kind: text("kind", {
+    enum: ["chat", "image_description", "insights", "prompt", "email", "ask", "buyer_email", "test_chat"],
+  }).notNull(),
   model: text("model").notNull(),
   inputTokens: integer("input_tokens").notNull().default(0),
   outputTokens: integer("output_tokens").notNull().default(0),
@@ -303,7 +315,7 @@ export const monthlyUsage = pgTable(
     conversations: integer("conversations").notNull().default(0),
     aiCostMicros: bigint("ai_cost_micros", { mode: "number" }).notNull().default(0),
     emails: integer("emails").notNull().default(0),
-    /** Owner-facing AI spend (insights, Ask the Concierge, buyer emails): separate from the visitor bot's budget. */
+    /** Owner-facing AI spend (insights, Ask, test chats, buyer emails): separate from the visitor bot's budget. */
     ownerAiCostMicros: bigint("owner_ai_cost_micros", { mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
   },

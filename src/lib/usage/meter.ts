@@ -35,7 +35,7 @@ export async function countEmailSent(accountId: string, now: Date = new Date()):
 }
 
 /** Model calls made for the owner (not visitors): metered to the owner AI budget, never to `aiCostMicros`. */
-export const OWNER_KINDS = ["insights", "ask", "buyer_email"] as const;
+export const OWNER_KINDS = ["insights", "ask", "buyer_email", "test_chat"] as const;
 type OwnerKind = (typeof OWNER_KINDS)[number];
 
 export async function recordModelUsage(input: {

@@ -1,0 +1,76 @@
+// One assistant reply: knowledge search, prompt, model, image markers. Shared by the live widget chat and the
+// owner's test chat, so what the owner tries is what visitors get.
+import type { Site } from "@/db/schema";
+import type { TokenUsage } from "@/lib/ai/pricing";
+import { searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
+import { appBaseUrl } from "@/lib/widget/config";
+import type { PageContext, WidgetImage } from "@/shared/widget-protocol";
+import { createMarkerFilter, extractImageMarkers } from "./images";
+import { streamModelReply, type ModelRequest } from "./model";
+import { buildContext, buildSystemPrompt, type VisitContext } from "./prompt";
+import { toSourceWeight, type SourceWeight } from "./sources";
+
+export const SEARCH_K = 6;
+
+export type AnswerSite = Pick<
+  Site,
+  "id" | "publicKey" | "name" | "botName" | "guardrails" | "personality" | "personalityNotes" | "sourceWeight"
+>;
+
+export type AnswerRequest = {
+  message: string;
+  page: PageContext;
+  history: ModelRequest["history"];
+  visit?: VisitContext;
+  /** Overrides the site's answer sources for this reply only (the owner's test chat). */
+  sourceWeight?: SourceWeight;
+};
+
+export type Answer = {
+  /** The reply without image markers. */
+  text: string;
+  imageIds: string[];
+  images: WidgetImage[];
+  hits: KnowledgeHit[];
+  model: string;
+  usage: TokenUsage;
+};
+
+/**
+ * Searches the site's knowledge, asks the model and streams the visible text to `onDelta` (image markers
+ * held back). Throws when the model fails; the caller decides on a fallback and records usage.
+ */
+export async function generateAnswer(
+  site: AnswerSite,
+  req: AnswerRequest,
+  onDelta: (text: string) => void = () => {},
+): Promise<Answer> {
+  const weight = req.sourceWeight ?? toSourceWeight(site.sourceWeight);
+  const hits = await searchKnowledge(site.id, `${req.message} ${req.page.title}`, SEARCH_K, undefined, { weight });
+  const imageHits = hits.filter((h) => h.kind === "image").map((h) => ({ id: h.sourceId, caption: h.caption ?? h.title }));
+  const reply = streamModelReply({
+    system: buildSystemPrompt({ ...site, sourceWeight: weight }),
+    history: req.history,
+    message: req.message,
+    context: buildContext(req.page, hits, imageHits, req.visit),
+  });
+  reply.done.catch(() => {});
+  const filter = createMarkerFilter();
+  for await (const chunk of reply.textStream) {
+    const text = filter.push(chunk);
+    if (text) onDelta(text);
+  }
+  const tail = filter.flush();
+  if (tail) onDelta(tail);
+  const result = await reply.done;
+
+  const { text, imageIds } = extractImageMarkers(result.text, new Set(imageHits.map((i) => i.id)));
+  const captions = new Map(imageHits.map((i) => [i.id, i.caption]));
+  const key = encodeURIComponent(site.publicKey);
+  const images: WidgetImage[] = imageIds.map((id) => ({
+    id,
+    url: `${appBaseUrl()}/api/widget/image/${id}?key=${key}`,
+    caption: captions.get(id) ?? "",
+  }));
+  return { text, imageIds, images, hits, model: result.model, usage: result.usage };
+}

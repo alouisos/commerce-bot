@@ -40,6 +40,16 @@ export const siteSettingsSchema = z.object({
     .refine((g) => new Set(g.map((x) => x.language)).size === g.length, "Each language can only appear once"),
   allowedOrigins: z.array(origin).max(10, "At most 10 allowed origins"),
   proactivity: z.enum(["off", "gentle", "active", "eager"], { error: "Choose how proactive the bot should be" }),
+  /** Answer sources (src/lib/chat/sources.ts); left as it is when not sent. */
+  sourceWeight: z.preprocess(
+    (v) => (v === undefined || v === "" ? undefined : Number(v)),
+    z
+      .number({ error: "Choose where answers come from" })
+      .int("Choose where answers come from")
+      .min(-2, "Choose where answers come from")
+      .max(2, "Choose where answers come from")
+      .optional(),
+  ),
 });
 
 export type SiteSettingsInput = z.infer<typeof siteSettingsSchema>;
@@ -63,6 +73,7 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
         personalityNotes: s.personalityNotes,
         allowedOrigins: [...new Set(s.allowedOrigins)],
         proactivity: s.proactivity,
+        ...(s.sourceWeight !== undefined ? { sourceWeight: s.sourceWeight } : {}),
       })
       .where(eq(sites.id, siteId));
     await tx.delete(siteGreetings).where(eq(siteGreetings.siteId, siteId));
@@ -70,7 +81,8 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
       await tx.insert(siteGreetings).values(s.greetings.map((g) => ({ siteId, ...g })));
     }
   });
-  // Guardrails or the personality may have changed; suggestions written under the old ones are dropped.
+  // Guardrails, the personality or the answer sources may have changed (suggestions are written from the same
+  // knowledge and labelled context); suggestions written under the old ones are dropped.
   await clearPromptCache(siteId);
 }
 
