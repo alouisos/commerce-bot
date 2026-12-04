@@ -1,6 +1,8 @@
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, siteGreetings } from "@/db/schema";
+import { chosenModel, isModelChoice, type ModelChoice } from "@/lib/ai/models";
+import { env } from "@/lib/env";
 import { registrableHost, sendingDomainRecords } from "@/lib/email/domain";
 import { planStatus } from "@/lib/plans";
 import { ownerAiBlocked } from "@/lib/usage/meter";
@@ -15,6 +17,12 @@ import { StoreConnection } from "./store-connection";
 import { SettingsForm } from "./settings-form";
 import { SettingsNav } from "./settings-nav";
 import { SiteDetailsForm } from "./site-details-form";
+
+/** The stored model choice, else the server default when that is one of the choices. */
+function modelInEffect(stored: string | null): ModelChoice | null {
+  const model = chosenModel(stored, env.CHAT_MODEL);
+  return isModelChoice(model) ? model : null;
+}
 
 export default async function SettingsPage({ params }: PageProps<"/app/sites/[siteId]/settings">) {
   const { siteId } = await params;
@@ -58,6 +66,8 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
                 proactivity: site.proactivity,
                 sourceWeight: site.sourceWeight,
                 answerStyle: site.answerStyle,
+                chatModel: modelInEffect(site.chatModel),
+                suggestionModel: modelInEffect(site.suggestionModel),
                 defaultLanguage: site.defaultLanguage,
                 guardrails: site.guardrails,
                 personality: site.personality,

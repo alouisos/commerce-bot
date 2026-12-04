@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte } from "drizzle-orm";
 import { db } from "@/db/client";
 import { kbChunks, kbSources, messages, promptCache, promptImpressions } from "@/db/schema";
 import { getAnthropic } from "@/lib/ai/anthropic";
+import { chosenModel, refusalFallback } from "@/lib/ai/models";
 import { meteredModel, type TokenUsage } from "@/lib/ai/pricing";
 import { buildContext } from "@/lib/chat/prompt";
 import { env } from "@/lib/env";
@@ -27,12 +28,15 @@ const SEARCH_K = 6;
 const EXCERPT_MESSAGES = 6;
 const EXCERPT_CHARS = 300;
 
-type CallModel = (system: string, input: string) => Promise<{ content: unknown; model: string; usage: TokenUsage }>;
+type CallModel = (
+  system: string,
+  input: string,
+  model: string,
+) => Promise<{ content: unknown; model: string; usage: TokenUsage }>;
 
 const ZERO: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
-const defaultCallModel: CallModel = async (system, input) => {
-  const model = env.CHAT_MODEL;
+const defaultCallModel: CallModel = async (system, input, model) => {
   if (env.FAKE_MODEL) {
     return {
       content: { show: true, text: "Want to know who this suits best?", question: "Who does this suit best?" },
@@ -43,8 +47,7 @@ const defaultCallModel: CallModel = async (system, input) => {
   const res = await getAnthropic().beta.messages.create({
     model,
     max_tokens: 4000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
+    ...refusalFallback(model),
     output_config: { effort: "low", format: { type: "json_schema", schema: PROMPT_JSON_SCHEMA } },
     system,
     messages: [{ role: "user", content: input }],
@@ -198,7 +201,7 @@ export async function offerPrompt(
       voice: suggestionVoice(site),
       eager: site.proactivity === "active" || site.proactivity === "eager",
     });
-    const reply = await (opts.callModel ?? defaultCallModel)(system, prompt);
+    const reply = await (opts.callModel ?? defaultCallModel)(system, prompt, chosenModel(site.suggestionModel, env.CHAT_MODEL));
     await recordModelUsage({
       accountId: site.accountId,
       siteId: site.id,

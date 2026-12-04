@@ -1,5 +1,6 @@
 import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { getAnthropic } from "@/lib/ai/anthropic";
+import { refusalFallback } from "@/lib/ai/models";
 import { meteredModel, type TokenUsage } from "@/lib/ai/pricing";
 import { env } from "@/lib/env";
 
@@ -8,6 +9,8 @@ export type ModelRequest = {
   history: { role: "user" | "assistant"; content: string }[];
   message: string;
   context: string;
+  /** The model to answer with; the server's CHAT_MODEL when not given. */
+  model?: string;
 };
 
 export type ModelReply = {
@@ -46,18 +49,34 @@ function fakeReply(req: ModelRequest): ModelReply {
   async function* textStream() {
     yield* chunks;
   }
-  return { textStream: textStream(), done: Promise.resolve({ text: chunks.join(""), model: env.CHAT_MODEL, usage: ZERO }) };
+  return { textStream: textStream(), done: Promise.resolve({ text: chunks.join(""), model: req.model ?? env.CHAT_MODEL, usage: ZERO }) };
+}
+
+/**
+ * Output cap for one chat reply, thinking included. The longest real reply so far took about 1,000 tokens;
+ * the cap stops a runaway reply (which once ran to 8,000 tokens) from costing more than about twice that.
+ */
+export const REPLY_MAX_TOKENS = 2000;
+
+/** The reply ran into REPLY_MAX_TOKENS before writing any visible text. It is billed all the same. */
+export class ModelEmptyReplyError extends Error {
+  constructor(
+    readonly model: string,
+    readonly usage: TokenUsage,
+  ) {
+    super("The model reached the output limit before writing an answer");
+    this.name = "ModelEmptyReplyError";
+  }
 }
 
 export function streamModelReply(req: ModelRequest): ModelReply {
   if (env.FAKE_MODEL) return fakeReply(req);
-  const model = env.CHAT_MODEL;
+  const model = req.model ?? env.CHAT_MODEL;
   const stream = getAnthropic().beta.messages.stream({
     model,
-    max_tokens: 8000,
+    max_tokens: REPLY_MAX_TOKENS,
     output_config: { effort: "low" },
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
+    ...refusalFallback(model),
     system: [{ type: "text", text: req.system, cache_control: { type: "ephemeral" } }],
     messages: buildMessages(req),
   });
@@ -74,16 +93,18 @@ export function streamModelReply(req: ModelRequest): ModelReply {
     // After a mid-stream server-side fallback the partial text stays and the
     // fallback model continues it, so joining the text blocks matches what streamed.
     const text = msg.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-    return {
-      text,
-      model: meteredModel(msg.model, model),
-      usage: {
-        inputTokens: msg.usage.input_tokens,
-        outputTokens: msg.usage.output_tokens,
-        cacheReadTokens: msg.usage.cache_read_input_tokens ?? 0,
-        cacheWriteTokens: msg.usage.cache_creation_input_tokens ?? 0,
-      },
+    const metered = meteredModel(msg.model, model);
+    const usage = {
+      inputTokens: msg.usage.input_tokens,
+      outputTokens: msg.usage.output_tokens,
+      cacheReadTokens: msg.usage.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: msg.usage.cache_creation_input_tokens ?? 0,
     };
+    if (msg.stop_reason === "max_tokens") {
+      if (!text.trim()) throw new ModelEmptyReplyError(metered, usage);
+      console.warn("chat reply cut at the output limit", { model: metered, outputTokens: usage.outputTokens });
+    }
+    return { text, model: metered, usage };
   })();
   // A consumer that bails on a stream error never awaits `done`; don't let it become an unhandled rejection.
   done.catch(() => {});

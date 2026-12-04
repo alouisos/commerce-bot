@@ -136,11 +136,17 @@ export const sites = pgTable(
     answerStyle: text("answer_style", { enum: ["sales", "factual"] })
       .notNull()
       .default("sales"),
+    /** The model for visitor chat replies (src/lib/ai/models.ts); null is the server's CHAT_MODEL. */
+    chatModel: text("chat_model", { enum: ["claude-sonnet-5-5", "claude-haiku-5-5"] }),
+    /** The model that writes page suggestions; null is the server's CHAT_MODEL. */
+    suggestionModel: text("suggestion_model", { enum: ["claude-sonnet-5-5", "claude-haiku-5-5"] }),
     createdAt: createdAt(),
   },
   (t) => [
     check("sites_source_weight_check", sql`${t.sourceWeight} between -2 and 2`),
     check("sites_answer_style_check", sql`${t.answerStyle} in ('sales', 'factual')`),
+    check("sites_chat_model_check", sql`${t.chatModel} in ('claude-sonnet-5-5', 'claude-haiku-5-5')`),
+    check("sites_suggestion_model_check", sql`${t.suggestionModel} in ('claude-sonnet-5-5', 'claude-haiku-5-5')`),
   ],
 );
 

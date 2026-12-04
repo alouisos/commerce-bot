@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db/client";
 import { accounts } from "@/db/schema";
+import { chosenModel, MODEL_OPTIONS, modelLabel } from "@/lib/ai/models";
+import { env } from "@/lib/env";
 import { SOURCE_WEIGHT_OPTIONS, sourceWeightLabel, toSourceWeight } from "@/lib/chat/sources";
 import { ANSWER_STYLE_OPTIONS, answerStyleLabel, toAnswerStyle } from "@/lib/chat/style";
 import { TEST_CHAT_ERRORS, testChatPages } from "@/lib/chat/test-chat";
@@ -20,6 +22,7 @@ export default async function TestAssistantPage({ params }: PageProps<"/app/site
   const pages = await testChatPages(site.id);
   const weight = toSourceWeight(site.sourceWeight);
   const style = toAnswerStyle(site.answerStyle);
+  const model = chosenModel(site.chatModel, env.CHAT_MODEL);
 
   return (
     <div className="flex flex-col gap-4">
@@ -30,7 +33,7 @@ export default async function TestAssistantPage({ params }: PageProps<"/app/site
         Chat with {site.botName} exactly as a visitor would: the same knowledge, personality and guardrails. Nothing is
         saved or counted as a conversation, and the thread clears when you leave this page. Replies use your owner AI
         budget. Answer sources: <strong>{sourceWeightLabel(weight)}</strong>; answer style:{" "}
-        <strong>{answerStyleLabel(style)}</strong> (<Link href={`/app/sites/${site.id}/settings#widget`}>change in Settings</Link>
+        <strong>{answerStyleLabel(style)}</strong>; model: <strong>{modelLabel(model)}</strong> (<Link href={`/app/sites/${site.id}/settings#widget`}>change in Settings</Link>
         ).
       </p>
       {blocked && (
@@ -46,6 +49,8 @@ export default async function TestAssistantPage({ params }: PageProps<"/app/site
         siteWeight={weight}
         styles={ANSWER_STYLE_OPTIONS.map((o) => ({ value: o.value, label: answerStyleLabel(o.value) }))}
         siteStyle={style}
+        models={MODEL_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+        siteModel={model}
         messageMax={LIMITS.messageMaxChars}
         disabled={blocked}
       />

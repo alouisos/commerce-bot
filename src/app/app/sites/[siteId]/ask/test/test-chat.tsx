@@ -13,6 +13,9 @@ function sendOnEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
 
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 
+/** Micro-USD as dollars: four decimals below a cent, so cheap replies don't all read $0.00. */
+const dollars = (micros: number) => `$${(micros / 1e6).toFixed(micros < 10_000 ? 4 : 3)}`;
+
 /**
  * Exactly the text the assistant was given, as plain text (it is crawled or uploaded content, never markup),
  * behind a native disclosure that is closed until asked for.
@@ -89,6 +92,8 @@ export function TestChat({
   siteWeight,
   styles,
   siteStyle,
+  models,
+  siteModel,
   messageMax,
   disabled = false,
 }: {
@@ -99,6 +104,9 @@ export function TestChat({
   siteWeight: number;
   styles: { value: string; label: string }[];
   siteStyle: string;
+  models: { value: string; label: string }[];
+  /** The model the site's chat uses now. */
+  siteModel: string;
   messageMax: number;
   disabled?: boolean;
 }) {
@@ -110,8 +118,10 @@ export function TestChat({
   const [pageId, setPageId] = useState("");
   const [weight, setWeight] = useState("");
   const [style, setStyle] = useState("");
+  const [model, setModel] = useState("");
   const labelOf = (w: number | undefined) => weights.find((o) => o.value === w)?.label ?? "";
   const styleLabelOf = (s: string | undefined) => styles.find((o) => o.value === s)?.label ?? "";
+  const modelLabelOf = (m: string | undefined) => models.find((o) => o.value === m)?.label ?? m ?? "";
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -124,6 +134,7 @@ export function TestChat({
         pageId: pageId || null,
         sourceWeight: weight === "" ? null : Number(weight),
         answerStyle: style || null,
+        model: model || null,
       });
       if ("error" in out) {
         setError(out.error);
@@ -149,6 +160,9 @@ export function TestChat({
                 {m.role === "assistant" && m.answerStyle !== undefined && m.answerStyle !== siteStyle && (
                   <span className="badge badge-warn">Tried: {styleLabelOf(m.answerStyle)}</span>
                 )}
+                {m.role === "assistant" && m.model !== undefined && m.model !== siteModel && (
+                  <span className="badge badge-warn">Tried: {modelLabelOf(m.model)}</span>
+                )}
               </div>
               {m.role === "user" ? (
                 <div className="whitespace-pre-wrap">{m.content}</div>
@@ -164,6 +178,11 @@ export function TestChat({
                     </div>
                   )}
                   <ReplySources reply={m} />
+                  {m.model !== undefined && m.costMicros !== undefined && (
+                    <p className="field-hint">
+                      {modelLabelOf(m.model)} · this reply cost {dollars(m.costMicros)}
+                    </p>
+                  )}
                 </>
               )}
             </li>
@@ -227,6 +246,26 @@ export function TestChat({
               </select>
               <p id="test-style-help" className="field-hint">
                 For these test replies only; your setting doesn&apos;t change.
+              </p>
+            </div>
+            <div className="field">
+              <label htmlFor="test-model">Try with model</label>
+              <select
+                id="test-model"
+                name="model"
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                aria-describedby="test-model-help"
+              >
+                <option value="">Your setting ({modelLabelOf(siteModel)})</option>
+                {models.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <p id="test-model-help" className="field-hint">
+                Ask the same question with each model and compare the answers and their cost.
               </p>
             </div>
           </div>
