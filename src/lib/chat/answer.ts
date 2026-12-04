@@ -9,12 +9,13 @@ import { createMarkerFilter, extractImageMarkers } from "./images";
 import { streamModelReply, type ModelRequest } from "./model";
 import { buildContext, buildSystemPrompt, type VisitContext } from "./prompt";
 import { toSourceWeight, type SourceWeight } from "./sources";
+import { toAnswerStyle, type AnswerStyle } from "./style";
 
 export const SEARCH_K = 6;
 
 export type AnswerSite = Pick<
   Site,
-  "id" | "publicKey" | "name" | "botName" | "guardrails" | "personality" | "personalityNotes" | "sourceWeight"
+  "id" | "publicKey" | "name" | "botName" | "guardrails" | "personality" | "personalityNotes" | "sourceWeight" | "answerStyle"
 >;
 
 export type AnswerRequest = {
@@ -24,6 +25,8 @@ export type AnswerRequest = {
   visit?: VisitContext;
   /** Overrides the site's answer sources for this reply only (the owner's test chat). */
   sourceWeight?: SourceWeight;
+  /** Overrides the site's answer style for this reply only (the owner's test chat). */
+  answerStyle?: AnswerStyle;
 };
 
 export type Answer = {
@@ -54,7 +57,7 @@ export async function generateAnswer(
   const hits = await searchKnowledge(site.id, `${req.message} ${req.page.title}`, SEARCH_K, undefined, { weight });
   const imageHits = imageEntries(hits);
   const reply = streamModelReply({
-    system: buildSystemPrompt({ ...site, sourceWeight: weight }),
+    system: buildSystemPrompt({ ...site, sourceWeight: weight, answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle) }),
     history: req.history,
     message: req.message,
     context: buildContext(req.page, hits, imageHits, req.visit),

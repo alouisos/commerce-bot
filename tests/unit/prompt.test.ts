@@ -36,8 +36,9 @@ const hits: KnowledgeHit[] = [
 
 describe("buildSystemPrompt", () => {
   it("is deterministic and uses the exact text", () => {
-    const p = buildSystemPrompt(site);
-    expect(p).toBe(buildSystemPrompt(site));
+    // Strictly factual: the prompt as it always was. Sales-focused swaps a few rules (tests/unit/answer-style.test.ts).
+    const p = buildSystemPrompt({ ...site, answerStyle: "factual" });
+    expect(p).toBe(buildSystemPrompt({ ...site, answerStyle: "factual" }));
     expect(p.startsWith(
       "You are Mira, the assistant on the website of Olive & Co. You help visitors understand the products, choose what fits them, and buy with confidence.\n\nRules:\n- Answer only from the KNOWLEDGE and PAGE sections",
     )).toBe(true);

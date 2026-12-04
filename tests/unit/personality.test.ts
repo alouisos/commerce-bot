@@ -46,10 +46,13 @@ describe("personality in suggestions", () => {
 });
 
 describe("proactive help", () => {
-  it("every chat prompt asks for one useful next step", () => {
-    const p = buildSystemPrompt({ ...site, personality: "concise" });
-    expect(p).toContain("- Be proactively helpful. After answering, offer one useful next step");
-    expect(p).toContain("Skip it when the visitor only wanted a quick fact.");
+  it("every chat prompt asks for one useful next step, in either answer style", () => {
+    const factual = buildSystemPrompt({ ...site, personality: "concise", answerStyle: "factual" });
+    expect(factual).toContain("- Be proactively helpful. After answering, offer one useful next step");
+    expect(factual).toContain("Skip it when the visitor only wanted a quick fact.");
+    const sales = buildSystemPrompt({ ...site, personality: "concise", answerStyle: "sales" });
+    expect(sales).toContain("- End with one natural next step when it helps");
+    expect(sales).toContain("Skip it when the visitor only wanted a quick fact.");
   });
 
   it("Active and Eager suggestion writers prefer to show something", () => {

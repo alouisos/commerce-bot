@@ -103,7 +103,9 @@ describe("answer sources in the prompt", () => {
     expect(sourceRule(2)).toContain("trust the website: it overrides the knowledge base");
     // Right after the rule it qualifies.
     const lines = buildSystemPrompt({ ...site, sourceWeight: 2 }).split("\n");
-    expect(lines[lines.findIndex((l) => l.startsWith("- Answer only from")) + 1]).toBe(sourceRule(2));
+    expect(lines[lines.findIndex((l) => l.startsWith("- Take product facts only from")) + 1]).toBe(sourceRule(2));
+    const factual = buildSystemPrompt({ ...site, sourceWeight: 2, answerStyle: "factual" }).split("\n");
+    expect(factual[factual.findIndex((l) => l.startsWith("- Answer only from")) + 1]).toBe(sourceRule(2));
   });
 
   it("labels each knowledge entry with where it comes from", () => {

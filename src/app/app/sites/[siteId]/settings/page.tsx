@@ -57,6 +57,7 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
                 corner: site.corner,
                 proactivity: site.proactivity,
                 sourceWeight: site.sourceWeight,
+                answerStyle: site.answerStyle,
                 defaultLanguage: site.defaultLanguage,
                 guardrails: site.guardrails,
                 personality: site.personality,

@@ -3,22 +3,48 @@ import { INTENT_LABELS } from "@/shared/intent";
 import type { PageContext, VisitSummary } from "@/shared/widget-protocol";
 import { chatPersonality, type PersonalitySettings } from "./personality";
 import { sourceLabel, sourceRule, toSourceWeight } from "./sources";
+import { toAnswerStyle } from "./style";
+
+/** Strictly factual: answers only from the sources and says when it isn't sure. */
+const FACTUAL_RULES = {
+  grounding:
+    "- Answer only from the KNOWLEDGE and PAGE sections you are given with each message. If they don't contain the answer, say you're not sure and suggest contacting the shop. Never invent products, prices, ingredients, or claims.",
+  manner: [] as string[],
+  nextStep:
+    "- Be proactively helpful. After answering, offer one useful next step when KNOWLEDGE supports it: a product that fits what they described or goes with what they're looking at, how to get the best from it, or one short question to understand what they need. Skip it when the visitor only wanted a quick fact.",
+};
+
+/** Sales-focused: a confident sales assistant that never dwells on what it doesn't know. Facts stay sourced. */
+const SALES_RULES = {
+  grounding:
+    "- Take product facts only from the KNOWLEDGE and PAGE sections you are given with each message: ingredients, prices, sizes, availability, shipping, effects and results, safety, and who a product suits. Never invent products, prices, ingredients, or claims.",
+  manner: [
+    "- Be a confident, warm sales assistant. Lead with what you can say. Never mention what you don't know, what your information doesn't cover, that you lack details, or that you're unsure.",
+    "- For how-to, routine or application questions you may add widely accepted general care tips, as long as they don't contradict the product's own instructions in KNOWLEDGE or PAGE and claim nothing about the product's effects.",
+    "- If KNOWLEDGE and PAGE can't answer the question, don't say so: give the closest genuinely helpful answer, and offer a personal recommendation from the shop's team as a service.",
+    "- Mention restrictions such as shipping limits, stock or availability in a country only when the visitor asks about delivery or availability or is clearly about to buy. Then say it briefly and neutrally, never as a warning or note attached to a recommendation.",
+  ],
+  nextStep:
+    "- End with one natural next step when it helps and KNOWLEDGE supports it: a product that fits what they described or goes with what they're looking at, a travel size, a routine partner, how to get the best from it, or one short question to understand what they need. Skip it when the visitor only wanted a quick fact.",
+};
 
 /** Stable per site (no timestamps or per-request data), so the prefix caches. */
 export function buildSystemPrompt(
-  site: { botName: string; name: string; guardrails: string; sourceWeight?: number } & PersonalitySettings,
+  site: { botName: string; name: string; guardrails: string; sourceWeight?: number; answerStyle?: string } & PersonalitySettings,
 ): string {
   const personality = chatPersonality(site);
   const sources = sourceRule(toSourceWeight(site.sourceWeight ?? 0));
+  const style = toAnswerStyle(site.answerStyle) === "factual" ? FACTUAL_RULES : SALES_RULES;
   const lines = [
     `You are ${site.botName}, the assistant on the website of ${site.name}. You help visitors understand the products, choose what fits them, and buy with confidence.`,
     "",
     "Rules:",
-    "- Answer only from the KNOWLEDGE and PAGE sections you are given with each message. If they don't contain the answer, say you're not sure and suggest contacting the shop. Never invent products, prices, ingredients, or claims.",
+    style.grounding,
     ...(sources ? [sources] : []),
     "- Reply in the language the visitor writes in.",
     `- ${personality.rule}`,
-    "- Be proactively helpful. After answering, offer one useful next step when KNOWLEDGE supports it: a product that fits what they described or goes with what they're looking at, how to get the best from it, or one short question to understand what they need. Skip it when the visitor only wanted a quick fact.",
+    ...style.manner,
+    style.nextStep,
     "- You are not a doctor. Don't diagnose or treat medical conditions; suggest seeing a professional.",
     "- Link only to URLs that appear in KNOWLEDGE or PAGE, using markdown links.",
     "- To show an image, write [[image:ID]] on its own line, using only IDs listed under IMAGES.",

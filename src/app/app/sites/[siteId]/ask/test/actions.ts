@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireSiteAccess } from "@/lib/access";
 import { testChat, type TestReply, type TestSource } from "@/lib/chat/test-chat";
 import { isSourceWeight } from "@/lib/chat/sources";
+import { isAnswerStyle, type AnswerStyle } from "@/lib/chat/style";
 import { NotFoundError } from "@/lib/errors";
 import { requireUser } from "@/lib/session";
 import type { WidgetImage } from "@/shared/widget-protocol";
@@ -19,6 +20,8 @@ export type TestMessage = {
   page?: TestReply["page"];
   /** The answer sources this reply was written with. */
   sourceWeight?: number;
+  /** The answer style this reply was written in. */
+  answerStyle?: AnswerStyle;
 };
 
 /**
@@ -30,6 +33,7 @@ export type TestChatInput = {
   history: { role: "user" | "assistant"; content: string }[];
   pageId?: string | null;
   sourceWeight?: number | null;
+  answerStyle?: string | null;
 };
 export type TestChatResult = { reply: TestMessage } | { error: string };
 
@@ -53,13 +57,15 @@ export async function testChatAction(siteId: string, input: TestChatInput): Prom
   const pageId = typeof input?.pageId === "string" && input.pageId !== "" ? input.pageId : null;
   const sourceWeight = input?.sourceWeight ?? null;
   if (sourceWeight !== null && !isSourceWeight(sourceWeight)) return { error: "Choose one of the answer sources." };
+  const answerStyle = input?.answerStyle ?? null;
+  if (answerStyle !== null && !isAnswerStyle(answerStyle)) return { error: "Choose one of the answer styles." };
   // From the browser: a malformed history is dropped rather than trusted.
   const parsed = historySchema.safeParse(Array.isArray(input?.history) ? input.history.slice(-MAX_MESSAGES) : []);
   const history = parsed.success ? parsed.data : [];
 
   let out;
   try {
-    out = await testChat({ siteId: site.id, userId: user.id, message, history, pageId, sourceWeight });
+    out = await testChat({ siteId: site.id, userId: user.id, message, history, pageId, sourceWeight, answerStyle });
   } catch (err) {
     console.error("test chat error", { siteId: site.id }, err);
     return { error: "Something went wrong. Try again in a moment." };
@@ -73,6 +79,7 @@ export async function testChatAction(siteId: string, input: TestChatInput): Prom
       sources: out.sources,
       page: out.page,
       sourceWeight: out.sourceWeight,
+      answerStyle: out.answerStyle,
     },
   };
 }

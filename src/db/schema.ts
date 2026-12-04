@@ -129,9 +129,19 @@ export const sites = pgTable(
      * 2 the website's pages first.
      */
     sourceWeight: smallint("source_weight").notNull().default(0),
+    /**
+     * How the chat answers (src/lib/chat/style.ts): "sales", a confident sales assistant that never dwells on
+     * what it doesn't know, or "factual", which says when it isn't sure.
+     */
+    answerStyle: text("answer_style", { enum: ["sales", "factual"] })
+      .notNull()
+      .default("sales"),
     createdAt: createdAt(),
   },
-  (t) => [check("sites_source_weight_check", sql`${t.sourceWeight} between -2 and 2`)],
+  (t) => [
+    check("sites_source_weight_check", sql`${t.sourceWeight} between -2 and 2`),
+    check("sites_answer_style_check", sql`${t.answerStyle} in ('sales', 'factual')`),
+  ],
 );
 
 export const siteGreetings = pgTable(
