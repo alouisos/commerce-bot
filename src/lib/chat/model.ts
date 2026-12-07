@@ -45,7 +45,8 @@ export function buildMessages(req: ModelRequest): BetaMessageParam[] {
 const ZERO: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
 function fakeReply(req: ModelRequest): ModelReply {
-  const chunks = ["Test reply about: ", req.message.slice(0, 40), "."];
+  // Ends with follow-up questions, as the prompt asks a real model to (the marker split across chunks).
+  const chunks = ["Test reply about: ", req.message.slice(0, 40), ".", "\n\n[[ne", "xt]]\nTell me more\nWhat else goes with it?"];
   async function* textStream() {
     yield* chunks;
   }

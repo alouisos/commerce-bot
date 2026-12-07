@@ -172,12 +172,13 @@ describe("streamModelReply", () => {
     warn.mockRestore();
   });
 
-  it("fake model yields three chunks with zero usage and no network", async () => {
+  it("fake model yields a short reply with follow-up questions, zero usage and no network", async () => {
     env.FAKE_MODEL = true;
     const reply = streamModelReply({ ...req, message: "x".repeat(50) });
-    expect(await collect(reply.textStream)).toEqual(["Test reply about: ", "x".repeat(40), "."]);
+    const tail = "\n\n[[next]]\nTell me more\nWhat else goes with it?";
+    expect((await collect(reply.textStream)).join("")).toBe(`Test reply about: ${"x".repeat(40)}.${tail}`);
     expect(await reply.done).toEqual({
-      text: `Test reply about: ${"x".repeat(40)}.`,
+      text: `Test reply about: ${"x".repeat(40)}.${tail}`,
       model: "claude-opus-5-5",
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
     });

@@ -368,6 +368,8 @@ describe("testChatAction", () => {
     const first = await send(site.id, "argan oil shampoo", { sourceWeight: 2 });
     if ("error" in first) throw new Error(first.error);
     expect(first.reply).toMatchObject({ role: "assistant", content: "Test reply about: argan oil shampoo.", sourceWeight: 2 });
+    // The buttons a visitor would see under the reply.
+    expect(first.reply.followUps).toEqual(["Tell me more", "What else goes with it?"]);
     expect(first.reply.sources?.[0]).toMatchObject({ title: "Shampoo page", origin: "website", passage: "argan oil shampoo price" });
     expect(first.reply.page?.passage).toContain("PAGE\nURL: https://shop.example");
 

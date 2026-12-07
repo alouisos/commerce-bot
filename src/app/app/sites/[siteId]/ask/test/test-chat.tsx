@@ -125,8 +125,12 @@ export function TestChat({
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const message = draft.trim();
-    if (!message || pending) return;
+    ask(draft.trim());
+  }
+
+  /** Sends one message as the visitor: what they typed, or a follow-up button they tapped. */
+  function ask(message: string) {
+    if (!message || pending || disabled) return;
     startTransition(async () => {
       const out = await testChatAction(siteId, {
         message,
@@ -174,6 +178,15 @@ export function TestChat({
                       {m.images.map((img) => (
                         // eslint-disable-next-line @next/next/no-img-element -- served by the widget's own image route
                         <img key={img.id} src={img.url} alt={img.caption} loading="lazy" />
+                      ))}
+                    </div>
+                  )}
+                  {i === messages.length - 1 && m.followUps && m.followUps.length > 0 && (
+                    <div className="follow-ups" role="group" aria-label="Follow-up questions a visitor would see">
+                      {m.followUps.map((q) => (
+                        <button key={q} type="button" className="follow-up" disabled={pending || disabled} onClick={() => ask(q)}>
+                          {q}
+                        </button>
                       ))}
                     </div>
                   )}

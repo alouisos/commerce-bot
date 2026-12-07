@@ -69,6 +69,8 @@ export type WidgetStrings = {
   shrinkChat: string;
   /** The round button that scrolls the conversation to its newest message. */
   scrollToLatest: string;
+  /** Names the group of follow-up questions under the latest reply, for screen readers. */
+  followUps: string;
 };
 
 export type WidgetConfig = {
@@ -101,6 +103,8 @@ export type StoredMessage = {
   content: string;
   images: WidgetImage[];
   kind: "chat" | "fallback";
+  /** Bot replies: questions the visitor might ask next, shown as buttons under the latest reply. */
+  followUps?: string[];
 };
 
 export type ChatRequest = {
@@ -122,7 +126,7 @@ export type ChatRequest = {
 export type ChatEvent =
   | { type: "start"; cid: string }
   | { type: "delta"; text: string }
-  | { type: "done"; messageId: string; images: WidgetImage[] }
+  | { type: "done"; messageId: string; images: WidgetImage[]; followUps?: string[] }
   | { type: "fallback"; cid: string; text: string };
 
 export type LeadRequest = {

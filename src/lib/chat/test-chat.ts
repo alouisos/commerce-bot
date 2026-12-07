@@ -35,6 +35,8 @@ export type TestSource = TestPassage & {
 };
 export type TestReply = {
   answer: string;
+  /** The follow-up questions a visitor would see as buttons under this reply. */
+  followUps: string[];
   images: WidgetImage[];
   sources: TestSource[];
   /** The PAGE section: the page the visitor was pretended to be on, as the model got it. */
@@ -217,6 +219,7 @@ export async function testChat(
   }));
   return {
     answer: answer.text,
+    followUps: answer.followUps,
     images: answer.images,
     sources,
     page: { title: page.title, url: page.url, ...passage(pageSection(page)) },

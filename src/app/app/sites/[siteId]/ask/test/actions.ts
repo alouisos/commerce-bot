@@ -15,6 +15,8 @@ import type { WidgetImage } from "@/shared/widget-protocol";
 export type TestMessage = {
   role: "user" | "assistant";
   content: string;
+  /** Questions a visitor would see as buttons under this reply. */
+  followUps?: string[];
   images?: WidgetImage[];
   sources?: TestSource[];
   /** The page the visitor was pretended to be on, as the model got it. */
@@ -82,6 +84,7 @@ export async function testChatAction(siteId: string, input: TestChatInput): Prom
     reply: {
       role: "assistant",
       content: out.answer,
+      followUps: out.followUps,
       images: out.images,
       sources: out.sources,
       page: out.page,

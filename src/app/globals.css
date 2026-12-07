@@ -1127,6 +1127,31 @@ html:has(.cx) {
     text-transform: none;
   }
 
+  /* Test the assistant: the follow-up questions a visitor would see as buttons. */
+  .follow-ups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.25rem;
+  }
+  .follow-up {
+    padding: 0.35rem 0.75rem;
+    border: 1px solid rgb(8 217 214 / 0.45);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--teal);
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
+  }
+  .follow-up:hover:not(:disabled) {
+    background: rgb(8 217 214 / 0.1);
+  }
+  .follow-up:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
   /* Test the assistant: a reply's images and the sources it was given. */
   .test-images {
     display: flex;
