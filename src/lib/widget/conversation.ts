@@ -48,5 +48,6 @@ export async function getStoredMessages(siteId: string, key: string, conversatio
     content: r.content,
     images: r.imageIds.map((id) => images.get(id)).filter((i): i is WidgetImage => !!i),
     kind: r.kind,
+    ...(r.role === "bot" && r.followUps.length > 0 ? { followUps: r.followUps } : {}),
   }));
 }

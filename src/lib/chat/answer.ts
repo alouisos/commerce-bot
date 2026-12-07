@@ -7,6 +7,7 @@ import { env } from "@/lib/env";
 import { searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
 import { appBaseUrl } from "@/lib/widget/config";
 import type { PageContext, WidgetImage } from "@/shared/widget-protocol";
+import { createFollowUpFilter, FOLLOW_UP_REMINDER, splitFollowUps } from "./follow-ups";
 import { createMarkerFilter, extractImageMarkers } from "./images";
 import { streamModelReply, type ModelRequest } from "./model";
 import { buildContext, buildSystemPrompt, type VisitContext } from "./prompt";
@@ -34,8 +35,10 @@ export type AnswerRequest = {
 };
 
 export type Answer = {
-  /** The reply without image markers. */
+  /** The reply without image markers or follow-up questions. */
   text: string;
+  /** Questions the visitor might ask next, shown as buttons under the reply (may be empty). */
+  followUps: string[];
   imageIds: string[];
   images: WidgetImage[];
   hits: KnowledgeHit[];
@@ -64,20 +67,23 @@ export async function generateAnswer(
     system: buildSystemPrompt({ ...site, sourceWeight: weight, answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle) }),
     history: req.history,
     message: req.message,
-    context: buildContext(req.page, hits, imageHits, req.visit),
+    context: `${buildContext(req.page, hits, imageHits, req.visit)}\n\n${FOLLOW_UP_REMINDER}`,
     model: req.model ?? chosenModel(site.chatModel, env.CHAT_MODEL),
   });
   reply.done.catch(() => {});
+  // The follow-up block is cut off first, then image markers are held back from what is left.
+  const nextFilter = createFollowUpFilter();
   const filter = createMarkerFilter();
   for await (const chunk of reply.textStream) {
-    const text = filter.push(chunk);
+    const text = filter.push(nextFilter.push(chunk));
     if (text) onDelta(text);
   }
-  const tail = filter.flush();
+  const tail = filter.push(nextFilter.flush()) + filter.flush();
   if (tail) onDelta(tail);
   const result = await reply.done;
 
-  const { text, imageIds } = extractImageMarkers(result.text, new Set(imageHits.map((i) => i.id)));
+  const { text: body, followUps } = splitFollowUps(result.text);
+  const { text, imageIds } = extractImageMarkers(body, new Set(imageHits.map((i) => i.id)));
   const captions = new Map(imageHits.map((i) => [i.id, i.caption]));
   const key = encodeURIComponent(site.publicKey);
   const images: WidgetImage[] = imageIds.map((id) => ({
@@ -85,5 +91,5 @@ export async function generateAnswer(
     url: `${appBaseUrl()}/api/widget/image/${id}?key=${key}`,
     caption: captions.get(id) ?? "",
   }));
-  return { text, imageIds, images, hits, model: result.model, usage: result.usage };
+  return { text, followUps, imageIds, images, hits, model: result.model, usage: result.usage };
 }

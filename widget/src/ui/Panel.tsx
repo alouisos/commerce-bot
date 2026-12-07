@@ -7,7 +7,14 @@ import { ConsentCard } from "./ConsentCard";
 import { FallbackForm } from "./FallbackForm";
 import { growSheet, previewText, shrinkSheet, type Sheet } from "./sheet";
 
-export type UiMessage = { id: string; role: "visitor" | "bot"; content: string; images: WidgetImage[] };
+export type UiMessage = {
+  id: string;
+  role: "visitor" | "bot";
+  content: string;
+  images: WidgetImage[];
+  /** Bot replies: questions the visitor might ask next, offered as buttons while this is the latest reply. */
+  followUps?: string[];
+};
 
 /** A drag shorter than this is a tap. */
 const DRAG_START = 6;
@@ -86,6 +93,9 @@ export function Panel({
   // Only the full-screen sheet (and the floating panel) is modal: otherwise the page stays usable around it.
   const modal = sheet === null || sheet === "full";
   const isSheet = sheet !== null;
+  // Follow-up buttons belong to the latest reply only, and go away as soon as the visitor sends anything.
+  const latest = messages[messages.length - 1];
+  const followUps = !streaming && !fallback && latest?.role === "bot" ? (latest.followUps ?? []) : [];
 
   // On opening, and again when reopened during the exit animation. A sheet takes focus itself rather than the
   // message box, which would bring up the phone's keyboard and cover the page.
@@ -308,6 +318,15 @@ export function Panel({
             </div>
           ))}
         </div>
+        {followUps.length > 0 && (
+          <div class="follow-ups" role="group" aria-label={strings.followUps} key={latest?.id}>
+            {followUps.map((q) => (
+              <button key={q} type="button" class="follow-up" onClick={() => onSend(q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
         {pending && (
           <div class="msg bot" data-testid="pending">
             <Body text={pending} images={[]} apiBase={apiBase} />

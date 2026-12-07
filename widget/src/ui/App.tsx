@@ -42,7 +42,7 @@ let localId = 0;
 const nextId = () => `local-${++localId}`;
 
 function fromStored(m: StoredMessage): UiMessage {
-  return { id: m.id, role: m.role, content: m.content, images: m.images };
+  return { id: m.id, role: m.role, content: m.content, images: m.images, followUps: m.followUps };
 }
 
 export function App({
@@ -225,6 +225,7 @@ export function App({
       let acc = "";
       let outcome: "done" | "fallback" | null = null;
       let images: UiMessage["images"] = [];
+      let followUps: string[] = [];
       try {
         const req = {
           key: siteKey,
@@ -249,6 +250,10 @@ export function App({
           } else if (ev.type === "done") {
             outcome = "done";
             images = ev.images;
+            // Only strings, at most three: a reply's buttons never come from anywhere else.
+            followUps = Array.isArray(ev.followUps)
+              ? ev.followUps.filter((q): q is string => typeof q === "string" && q.trim() !== "").slice(0, 3)
+              : [];
           } else if (ev.type === "fallback") {
             cidRef.current = ev.cid;
             setConversationId(store, ev.cid);
@@ -262,7 +267,7 @@ export function App({
       setPending("");
       setStreaming(false);
       if (outcome === "done") {
-        setMessages((m) => [...m, { id: nextId(), role: "bot", content: acc, images }]);
+        setMessages((m) => [...m, { id: nextId(), role: "bot", content: acc, images, followUps }]);
       } else {
         setMessages((m) => [...m, { id: nextId(), role: "bot", content: strings.fallback, images: [] }]);
         setFallback(true);

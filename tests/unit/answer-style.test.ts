@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { FOLLOW_UP_RULE } from "@/lib/chat/follow-ups";
 import { buildSystemPrompt } from "@/lib/chat/prompt";
 import { sourceRule } from "@/lib/chat/sources";
 import { ANSWER_STYLE_OPTIONS, answerStyleLabel, isAnswerStyle, toAnswerStyle } from "@/lib/chat/style";
 // The system prompts as they were before answer styles, captured from the previous buildSystemPrompt.
-import before from "../fixtures/prompts/factual-system-prompts.json";
+import captured from "../fixtures/prompts/factual-system-prompts.json";
+
+// Since then the only change is the follow-up questions rule, right after the image rule.
+const IMAGE_RULE = "- To show an image, write [[image:ID]] on its own line, using only IDs listed under IMAGES.";
+const before = captured.map((p) => {
+  if (!p.includes(`${IMAGE_RULE}\n`)) throw new Error("captured prompt without the image rule");
+  return p.replace(`${IMAGE_RULE}\n`, `${IMAGE_RULE}\n${FOLLOW_UP_RULE}\n`);
+});
 
 const plain = { botName: "Mia", name: "Argan & Co", guardrails: "", personality: "friendly", personalityNotes: "", sourceWeight: 0 } as const;
 const full = {

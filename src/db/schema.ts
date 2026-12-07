@@ -295,6 +295,8 @@ export const messages = pgTable(
     role: text("role", { enum: ["visitor", "bot"] }).notNull(),
     content: text("content").notNull(),
     imageIds: uuid("image_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    /** Bot replies: the questions offered as buttons under the reply. */
+    followUps: text("follow_ups").array().notNull().default(sql`'{}'::text[]`),
     kind: text("kind", { enum: ["chat", "fallback"] })
       .notNull()
       .default("chat"),

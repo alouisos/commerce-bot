@@ -156,7 +156,7 @@ async function countVisitorMessages(conversationId: string): Promise<number> {
 
 async function addMessage(
   conversationId: string,
-  values: { role: "visitor" | "bot"; content: string; kind?: "chat" | "fallback"; imageIds?: string[] },
+  values: { role: "visitor" | "bot"; content: string; kind?: "chat" | "fallback"; imageIds?: string[]; followUps?: string[] },
 ): Promise<string> {
   const [row] = await db
     .insert(messages)
@@ -234,8 +234,13 @@ async function runModelReply(
     return;
   }
 
-  const messageId = await addMessage(conversationId, { role: "bot", content: answer.text, imageIds: answer.imageIds });
-  sse.send({ type: "done", messageId, images: answer.images });
+  const messageId = await addMessage(conversationId, {
+    role: "bot",
+    content: answer.text,
+    imageIds: answer.imageIds,
+    followUps: answer.followUps,
+  });
+  sse.send({ type: "done", messageId, images: answer.images, followUps: answer.followUps });
   // The stream closes (in the caller's finally) only after usage is recorded, so a reader that waits for
   // the end of the body knows the whole turn is persisted; the widget can act on `done` right away.
   await recordModelUsage({ accountId: site.accountId, siteId: site.id, kind: "chat", model: answer.model, usage: answer.usage });

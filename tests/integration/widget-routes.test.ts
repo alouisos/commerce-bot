@@ -187,6 +187,18 @@ describe("conversation", () => {
     ]);
   });
 
+  it("brings back a reply's follow-up questions, so its buttons survive a page change", async () => {
+    const { site } = await setup();
+    const conv = await makeConversation(site.id, { visitorSessionId: "sid-1" });
+    await makeMessage(conv.id, { role: "visitor", content: "one", createdAt: new Date("2026-01-01T00:00:00Z") });
+    await makeMessage(conv.id, { role: "bot", content: "two", followUps: ["How do I use it?"], createdAt: new Date("2026-01-01T00:00:01Z") });
+    await makeMessage(conv.id, { role: "visitor", content: "three", createdAt: new Date("2026-01-01T00:00:02Z") });
+    await makeMessage(conv.id, { role: "bot", content: "four", createdAt: new Date("2026-01-01T00:00:03Z") });
+    const res = await conversationGET(get(`/api/widget/conversation?key=${site.publicKey}&sid=sid-1&cid=${conv.id}`, ORIGIN));
+    const { messages } = (await res.json()) as { messages: StoredMessage[] };
+    expect(messages.map((m) => m.followUps)).toEqual([undefined, ["How do I use it?"], undefined, undefined]);
+  });
+
   it("never serves another site's conversation", async () => {
     const a = await setup();
     const b = await setup();

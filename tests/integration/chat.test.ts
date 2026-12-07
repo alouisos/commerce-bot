@@ -148,6 +148,12 @@ describe("POST /api/widget/chat", () => {
     expect(saved[1].content).toBe("Test reply about: Is argan oil good for dry hair?.");
     const done = events.at(-1);
     expect(done?.type === "done" && done.messageId).toBe(saved[1].id);
+    // The questions the fake model wrote below [[next]]: never streamed, sent with `done` and saved.
+    expect(done?.type === "done" && done.followUps).toEqual(["Tell me more", "What else goes with it?"]);
+    expect(saved[0].followUps).toEqual([]);
+    expect(saved[1].followUps).toEqual(["Tell me more", "What else goes with it?"]);
+    expect(model.calls[0].system).toContain("write [[next]] on its own line");
+    expect(model.calls[0].context.endsWith("Remember: end with [[next]] and the visitor's possible next questions, as the rules say.")).toBe(true);
 
     const usage = await db.select().from(usageEvents).where(eq(usageEvents.accountId, account.id));
     expect(usage).toHaveLength(1);
@@ -377,7 +383,8 @@ describe("POST /api/widget/chat", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const { events } = await send(site.publicKey);
     expect(events.map((e) => e.type)).toEqual(["start", "delta", "fallback"]);
-    expect(events[1]).toEqual({ type: "delta", text: "Partial " });
+    // Trailing space waits for the next chunk (it could come before [[next]]), so it is lost with the stream.
+    expect(events[1]).toEqual({ type: "delta", text: "Partial" });
     const cid = events[0].type === "start" ? events[0].cid : "";
     const saved = await messagesOf(cid);
     expect(saved.map((m) => [m.role, m.kind])).toEqual([
