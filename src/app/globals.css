@@ -1138,14 +1138,16 @@ html:has(.cx) {
     padding: 0.35rem 0.75rem;
     border: 1px solid rgb(8 217 214 / 0.45);
     border-radius: 999px;
-    background: transparent;
+    background: rgb(8 217 214 / 0.14);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    font-weight: 500;
     color: var(--teal);
     font-size: 0.875rem;
     text-align: left;
     cursor: pointer;
   }
   .follow-up:hover:not(:disabled) {
-    background: rgb(8 217 214 / 0.1);
+    background: rgb(8 217 214 / 0.24);
   }
   .follow-up:disabled {
     opacity: 0.5;
