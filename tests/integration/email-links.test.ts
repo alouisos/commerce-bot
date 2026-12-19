@@ -5,6 +5,7 @@ import { db } from "@/db/client";
 import { contacts, conversations, emailMessages } from "@/db/schema";
 import type { ModelReply } from "@/lib/chat/model";
 import { resetDb } from "../helpers/db";
+import { reportEmailClick } from "@/lib/email/links";
 import { makeAccount, makeConversation, makeSite } from "../helpers/factories";
 
 vi.mock("@/lib/chat/model", async (importOriginal) => {
@@ -33,6 +34,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 
 import { POST as chatPOST } from "@/app/api/widget/chat/route";
 import { GET as clickGET } from "@/app/e/c/[messageId]/[index]/route";
+import { POST as emailClickPOST } from "@/app/api/widget/email-click/route";
 import { GET as oneClickGET, POST as oneClickPOST } from "@/app/e/u/[token]/one-click/route";
 import UnsubscribePage from "@/app/e/u/[token]/page";
 import { unsubscribeAction } from "@/app/e/u/[token]/actions";
@@ -261,5 +263,45 @@ describe("return attribution", () => {
       expect(conv.contactId).toBeNull();
     }
     expect((await reload(foreign.id)).sequenceConversationId).toBeNull();
+  });
+});
+
+describe("clicks reported by the widget (direct links)", () => {
+  const report = async (key: string, body: Record<string, unknown>) =>
+    emailClickPOST(
+      new Request(`http://localhost:3000/api/widget/email-click?key=${key}`, {
+        method: "POST",
+        headers: { Origin: "https://example.com", "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  it("counts a click of the person's own sent email, which lets their next chat restart the sequence", async () => {
+    const { site, a, msg } = await setup();
+    await db.update(contacts).set({ sequenceStartedAt: new Date(Date.now() - 5 * 86400_000) }).where(eq(contacts.id, a.id));
+    const m = await msg(a.id);
+    expect((await report(site.publicKey, { email: m.id, ref: a.ref })).status).toBe(204);
+    const after = await statusOf(m.id);
+    expect(after.clicks).toBe(1);
+    expect(after.lastClickedAt).not.toBeNull();
+    expect(await reportEmailClick(site.id, m.id, a.ref)).toBe(true);
+    expect((await statusOf(m.id)).clicks).toBe(2);
+  });
+
+  it("ignores another person's ref, an unsent email and another site, with the same answer", async () => {
+    const { site, a, b, msg } = await setup();
+    const sentToA = await msg(a.id);
+    const draft = await msg(a.id, "draft");
+    expect((await report(site.publicKey, { email: sentToA.id, ref: b.ref })).status).toBe(204);
+    expect((await report(site.publicKey, { email: draft.id, ref: a.ref })).status).toBe(204);
+    const other = await makeSite((await makeAccount()).id, { name: "Other" });
+    expect(await reportEmailClick(other.id, sentToA.id, a.ref)).toBe(false);
+    expect((await statusOf(sentToA.id)).clicks).toBe(0);
+    expect((await statusOf(draft.id)).clicks).toBe(0);
+  });
+
+  it("refuses a malformed request", async () => {
+    const { site } = await setup();
+    expect((await report(site.publicKey, { email: "not-a-uuid", ref: "x" })).status).toBe(400);
   });
 });

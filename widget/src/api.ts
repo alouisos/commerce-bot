@@ -108,3 +108,13 @@ export function sendOrder(apiBase: string, req: OrderRequest): void {
     keepalive: true,
   }).catch(() => {});
 }
+
+/** The visit came from a link in one of the shop's emails. Fire and forget. */
+export function sendEmailClick(apiBase: string, key: string, req: { email: string; ref: string }): void {
+  fetch(url(apiBase, "email-click", { key }), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+    keepalive: true,
+  }).catch(() => {});
+}

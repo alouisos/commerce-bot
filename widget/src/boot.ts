@@ -1,8 +1,8 @@
 import { h, render } from "preact";
-import { fetchConfig } from "./api";
+import { fetchConfig, sendEmailClick } from "./api";
 import { detectConsent, onConsentChange } from "./consent";
 import { reportOrderOnce } from "./orders";
-import { getTestKey, setRef } from "./session";
+import { firstEmailClick, getRef, getTestKey, setRef } from "./session";
 import { captureTestKey } from "./test-mode";
 import css from "./styles.css";
 import { App, type ConciergeApi } from "./ui/App";
@@ -131,9 +131,14 @@ export async function boot(doc: Document, win: Window, current: Element | null):
     shadow.append(style, mountPoint);
     doc.body.appendChild(host);
     store = tabStore;
-    // Arrived from one of the shop's emails: remember the link's ref for this visit. The URL is left alone.
+    // Arrived from one of the shop's emails: remember the link's ref for this visit, and report the click
+    // once (the email's links go straight to the shop, so this is where it's seen). The URL is left alone.
     try {
-      setRef(store, new URLSearchParams(win.location.search).get("cc_ref"));
+      const params = new URLSearchParams(win.location.search);
+      setRef(store, params.get("cc_ref"));
+      const ref = getRef(store);
+      const email = ref ? firstEmailClick(store, params.get("cc_e")) : null;
+      if (ref && email) sendEmailClick(apiBase, siteKey, { email, ref });
     } catch {
       // no usable location
     }

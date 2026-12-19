@@ -277,6 +277,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     body: claimed.body,
     links: claimed.links,
     messageId: claimed.id,
+    ref: contact.ref,
     siteName: site.name,
     unsubscribeUrl: unsubscribePageUrl(contact.token),
     imageUrl: await imageResolver(site, claimed.body),

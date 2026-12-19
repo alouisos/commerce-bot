@@ -8,6 +8,7 @@ import { renderEmail } from "@/lib/email/render";
 const base = {
   links: ["https://milianjo.com/product/shampoo/"],
   messageId: "m1",
+  ref: "ref123",
   siteName: "Milian Jo",
   unsubscribeUrl: "http://localhost:3000/e/u/tok123",
   imageUrl: (id: string) => (id === "img1" ? "http://localhost:3000/api/widget/image/img1?key=pk" : null),
@@ -22,11 +23,11 @@ describe("renderEmail", () => {
     expect(text).toContain("<script>alert(1)</script>");
   });
 
-  it("turns a stored link into a tracked redirect", () => {
-    const { html, text } = renderEmail({ ...base, body: "See [Shop](https://milianjo.com/product/shampoo/) now." });
-    expect(html).toContain('<a href="http://localhost:3000/e/c/m1/0">Shop</a>');
-    expect(html).not.toContain("milianjo.com/product");
-    expect(text).toContain("Shop (http://localhost:3000/e/c/m1/0)");
+  it("links a stored link straight to the shop, with the ref and the email's id", () => {
+    const { html, text } = renderEmail({ ...base, body: "See [Shop](https://milianjo.com/product/shampoo/?a=1) now.", links: ["https://milianjo.com/product/shampoo/?a=1"] });
+    expect(html).toContain('<a href="https://milianjo.com/product/shampoo/?a=1&amp;cc_ref=ref123&amp;cc_e=m1">Shop</a>');
+    expect(html).not.toContain("/e/c/");
+    expect(text).toContain("Shop (https://milianjo.com/product/shampoo/?a=1&cc_ref=ref123&cc_e=m1)");
   });
 
   it("drops links that aren't stored, including javascript: ones", () => {

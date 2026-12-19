@@ -223,6 +223,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     body: claimed.body,
     links: claimed.links,
     messageId: claimed.id,
+    ref: buyer.ref,
     siteName: site.name,
     unsubscribeUrl: buyerUnsubscribePageUrl(buyer.token),
     imageUrl: () => null,

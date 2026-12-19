@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { getSession, hasTeased, markTeased, setConversationId } from "../src/session";
+import { firstEmailClick, getSession, hasTeased, markTeased, setConversationId } from "../src/session";
 
 beforeEach(() => sessionStorage.clear());
 
@@ -95,5 +95,22 @@ describe("reopen after a chat link", () => {
   it("is false when never set", async () => {
     const { takeReopen } = await import("../src/session");
     expect(takeReopen(sessionStorage, Date.now())).toBe(false);
+  });
+});
+
+describe("firstEmailClick", () => {
+  const id = "0b3c1a52-6f0e-4c3a-9d43-2f1e5b6a7c8d";
+  beforeEach(() => sessionStorage.clear());
+
+  it("returns a well-formed email id the first time only", () => {
+    expect(firstEmailClick(sessionStorage, id)).toBe(id);
+    expect(firstEmailClick(sessionStorage, id)).toBeNull();
+    expect(firstEmailClick(sessionStorage, "0b3c1a52-6f0e-4c3a-9d43-000000000000")).not.toBeNull();
+  });
+
+  it("ignores a missing or malformed id", () => {
+    expect(firstEmailClick(sessionStorage, null)).toBeNull();
+    expect(firstEmailClick(sessionStorage, "<script>")).toBeNull();
+    expect(sessionStorage.getItem("concierge.emailClicks")).toBeNull();
   });
 });

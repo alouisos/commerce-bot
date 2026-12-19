@@ -126,6 +126,27 @@ describe("boot", () => {
     }
   });
 
+  it("reports a click from an email link (cc_e) once per visit", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    vi.stubGlobal("fetch", async (u: string, init?: RequestInit) => {
+      calls.push({ url: String(u), body: init?.body as string | undefined });
+      if (String(u).includes("/config")) return new Response(JSON.stringify(config), { status: 200 });
+      return new Response(null, { status: 204 });
+    });
+    const before = window.location.href;
+    const email = "0b3c1a52-6f0e-4c3a-9d43-2f1e5b6a7c8d";
+    window.history.replaceState(null, "", `/product/shampoo/?cc_ref=abc123&cc_e=${email}`);
+    try {
+      await boot(document, window, script());
+      await waitFor(() => expect(calls.some((c) => c.url.includes("/email-click"))).toBe(true));
+      const click = calls.find((c) => c.url.includes("/email-click"))!;
+      expect(JSON.parse(click.body!)).toEqual({ email, ref: "abc123" });
+      expect(sessionStorage.getItem("concierge.emailClicks")).toBe(email);
+    } finally {
+      window.history.replaceState(null, "", before);
+    }
+  });
+
   it("ignores a malformed cc_ref", async () => {
     stubConfig(config);
     const before = window.location.href;

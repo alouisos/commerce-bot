@@ -5,6 +5,7 @@ import { buyerEmails, buyers, contacts, emailMessages, sites } from "@/db/schema
 import { isUuid } from "@/lib/widget/conversation";
 
 const TOKEN = /^[A-Za-z0-9_-]{20,100}$/;
+const REF = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Unsubscribes the token's contact (once) and drops anything queued for them. Null for an unknown token. */
 export async function unsubscribe(
@@ -77,7 +78,12 @@ export async function trackClick(messageId: string, index: number, now: Date = n
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   url.searchParams.set("cc_ref", row.ref);
-  const table = chat ? emailMessages : buyerEmails;
+  await countClick(chat ? "chat" : "buyer", messageId, now);
+  return url.toString();
+}
+
+async function countClick(track: "chat" | "buyer", messageId: string, now: Date): Promise<void> {
+  const table = track === "chat" ? emailMessages : buyerEmails;
   await db
     .update(table)
     .set({
@@ -86,5 +92,29 @@ export async function trackClick(messageId: string, index: number, now: Date = n
       lastClickedAt: now,
     })
     .where(eq(table.id, messageId));
-  return url.toString();
+}
+
+/**
+ * A click the shop's widget saw: the page was opened from a link in a sent email (cc_e) of the person with
+ * this ref (cc_ref), on this site. The ref must match, so an email id alone can't be counted by anyone else.
+ */
+export async function reportEmailClick(siteId: string, messageId: string, ref: string, now: Date = new Date()): Promise<boolean> {
+  if (!isUuid(messageId) || !REF.test(ref)) return false;
+  const [chat] = await db
+    .select({ id: emailMessages.id })
+    .from(emailMessages)
+    .innerJoin(contacts, eq(contacts.id, emailMessages.contactId))
+    .where(and(eq(emailMessages.id, messageId), eq(emailMessages.siteId, siteId), eq(emailMessages.status, "sent"), eq(contacts.ref, ref)));
+  if (chat) {
+    await countClick("chat", messageId, now);
+    return true;
+  }
+  const [buyer] = await db
+    .select({ id: buyerEmails.id })
+    .from(buyerEmails)
+    .innerJoin(buyers, eq(buyers.id, buyerEmails.buyerId))
+    .where(and(eq(buyerEmails.id, messageId), eq(buyerEmails.siteId, siteId), eq(buyerEmails.status, "sent"), eq(buyers.ref, ref)));
+  if (!buyer) return false;
+  await countClick("buyer", messageId, now);
+  return true;
 }

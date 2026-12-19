@@ -223,10 +223,11 @@ describe("buyer emails in emailTick", () => {
     for (const part of [sent[0].html, sent[0].text]) {
       expect(part).toContain(`http://localhost:3000/e/b/${buyer.token}`);
       expect(part).toContain(`http://localhost:3000/e/f/${m.feedbackToken}`);
-      expect(part).toContain(`http://localhost:3000/e/c/${m.id}/0`);
+      expect(part).toContain(`https://milianjo.com/p/oil?cc_ref=${buyer.ref}`);
+      expect(part).toContain(`cc_e=${m.id}`);
       expect(part).not.toContain("asked Milian Jo for recommendations");
     }
-    // The tracked link leads to the shop with the buyer's ref, and counts the click.
+    // Emails sent before direct links keep their redirect: it leads to the shop with the buyer's ref, and counts the click.
     expect(await trackClick(m.id, 0, day(6))).toBe(`https://milianjo.com/p/oil?cc_ref=${buyer.ref}`);
     expect((await byStep(1))[0]).toMatchObject({ clicks: 1, clickedAt: day(6) });
   });

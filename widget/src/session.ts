@@ -8,6 +8,8 @@ const CONSENT_ASKED = "concierge.consentAsked";
 const REF = "concierge.ref";
 const REF_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const REOPEN = "concierge.reopen";
+const CLICKED = "concierge.emailClicks";
+const EMAIL_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TEST = "concierge.test";
 const CONSENT_ASKED_CID = "concierge.consentAskedCid";
 const TEST_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
@@ -20,6 +22,7 @@ const memory: {
   teased: boolean;
   consentAsked: boolean;
   ref: string | null;
+  clicked: string[];
   reopen: number | null;
   test: string | null;
   consentAskedCid: string | null;
@@ -32,6 +35,7 @@ const memory: {
   teased: false,
   consentAsked: false,
   ref: null,
+  clicked: [],
 };
 
 /** undefined means storage threw (use memory); null means storage works and has no value. */
@@ -139,6 +143,21 @@ export function setRef(store: Storage, ref: string | null): void {
   if (!ref || !REF_PATTERN.test(ref)) return;
   memory.ref = ref;
   write(store, REF, ref);
+}
+
+/**
+ * The email (cc_e) this page was opened from, the first time this visit sees it; null for a malformed id or
+ * one already reported (a reload or the back button lands on the same URL).
+ */
+export function firstEmailClick(store: Storage, emailId: string | null): string | null {
+  if (!emailId || !EMAIL_ID_PATTERN.test(emailId)) return null;
+  const v = read(store, CLICKED);
+  const seen = v === undefined ? memory.clicked : (v ?? "").split(",").filter(Boolean);
+  if (seen.includes(emailId)) return null;
+  const next = [...seen, emailId].slice(-10);
+  memory.clicked = next;
+  write(store, CLICKED, next.join(","));
+  return emailId;
 }
 
 /**

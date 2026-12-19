@@ -24,12 +24,27 @@ export const buyerOneClickUrl = (token: string) => `${appBaseUrl()}/e/b/${token}
 /** The page where a buyer rates what they bought, one per buyer email. */
 export const feedbackUrl = (token: string) => `${appBaseUrl()}/e/f/${token}`;
 
+/** The redirect links of emails sent before links went straight to the shop; still served for those. */
 export const trackedUrl = (messageId: string, index: number) => `${appBaseUrl()}/e/c/${messageId}/${index}`;
+
+/**
+ * A link straight to the shop's own page, so the email's links match its sender's domain (spam filters
+ * notice when they don't). cc_ref attributes the visit; cc_e names the email, and the shop's widget reports
+ * the click. Our own redirect domain no longer appears in the body.
+ */
+export function directUrl(target: string, ref: string, messageId: string): string {
+  const url = new URL(target);
+  url.searchParams.set("cc_ref", ref);
+  url.searchParams.set("cc_e", messageId);
+  return url.toString();
+}
 
 export function renderEmail(input: {
   body: string;
   links: string[];
   messageId: string;
+  /** The recipient's attribution ref (cc_ref), added to every link. */
+  ref: string;
   siteName: string;
   unsubscribeUrl: string;
   imageUrl: (id: string) => string | null;
@@ -64,7 +79,7 @@ export function renderEmail(input: {
       const [, label, url] = m;
       const index = input.links.indexOf(url);
       if (index >= 0) {
-        const href = trackedUrl(input.messageId, index);
+        const href = directUrl(url, input.ref, input.messageId);
         html += `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
         text += `${label} (${href})`;
       } else {

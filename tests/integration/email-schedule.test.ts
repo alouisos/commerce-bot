@@ -111,9 +111,10 @@ describe("emailTick: the first email", () => {
       "List-Unsubscribe": `<http://localhost:3000/e/u/${contact.token}/one-click>`,
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     });
-    expect(sent[0].html).toContain(`http://localhost:3000/e/c/${m.id}/0`);
+    expect(sent[0].html).toContain(`https://milianjo.com/product/shampoo/?cc_ref=${contact.ref}&amp;cc_e=${m.id}`);
+    expect(sent[0].html).not.toContain("/e/c/");
     expect(sent[0].html).toContain(`http://localhost:3000/e/u/${contact.token}`);
-    expect(sent[0].text).toContain(`/e/c/${m.id}/0`);
+    expect(sent[0].text).toContain(`https://milianjo.com/product/shampoo/?cc_ref=${contact.ref}&cc_e=${m.id}`);
     const [usage] = await db.select().from(monthlyUsage).where(eq(monthlyUsage.accountId, account.id));
     expect(usage.emails).toBe(1);
   });
