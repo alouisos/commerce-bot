@@ -19,6 +19,10 @@ export function greetingImageKey(siteId: string, ext: string): string {
   return `sites/${siteId}/greeting/${randomUUID()}.${ext}`;
 }
 
+export function emailLogoKey(siteId: string, ext: string): string {
+  return `sites/${siteId}/email-logo/${randomUUID()}.${ext}`;
+}
+
 export function kbObjectKey(siteId: string, sourceId: string, filename: string): string {
   const safe = filename.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 100) || "file";
   return `sites/${siteId}/kb/${sourceId}/${safe}`;

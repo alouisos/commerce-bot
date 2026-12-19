@@ -5,7 +5,7 @@ import { db } from "@/db/client";
 import { accounts, buyerEmails, buyerOrders, buyers, sites, storeConnections, type BuyerEmail } from "@/db/schema";
 import { canDraftEmail, canSendEmail, fromAddress } from "@/lib/email/domain";
 import { sendSiteMail } from "@/lib/email/send";
-import { buyerOneClickUrl, buyerUnsubscribePageUrl, feedbackUrl, renderEmail } from "@/lib/email/render";
+import { buyerOneClickUrl, buyerUnsubscribePageUrl, emailBrand, feedbackUrl, renderEmail } from "@/lib/email/render";
 import type { CallModel } from "@/lib/email/writer";
 import { planStatus } from "@/lib/plans";
 import { countEmailSent } from "@/lib/usage/meter";
@@ -224,7 +224,8 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     links: claimed.links,
     messageId: claimed.id,
     ref: buyer.ref,
-    siteName: site.name,
+    brand: emailBrand(site),
+    subject: claimed.subject,
     unsubscribeUrl: buyerUnsubscribePageUrl(buyer.token),
     imageUrl: () => null,
     language: claimed.language,

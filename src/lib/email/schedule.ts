@@ -21,7 +21,7 @@ import { countEmailSent } from "@/lib/usage/meter";
 import { appBaseUrl } from "@/lib/widget/config";
 import { canDraftEmail, canSendEmail, fromAddress } from "./domain";
 import { sendSiteMail } from "./send";
-import { oneClickUrl, renderEmail, unsubscribePageUrl } from "./render";
+import { emailBrand, oneClickUrl, renderEmail, unsubscribePageUrl } from "./render";
 import { writeEmail, type CallModel } from "./writer";
 
 const H = 3600_000;
@@ -278,7 +278,8 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     links: claimed.links,
     messageId: claimed.id,
     ref: contact.ref,
-    siteName: site.name,
+    brand: emailBrand(site),
+    subject: claimed.subject,
     unsubscribeUrl: unsubscribePageUrl(contact.token),
     imageUrl: await imageResolver(site, claimed.body),
     language: claimed.language,

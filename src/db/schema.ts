@@ -105,6 +105,10 @@ export const sites = pgTable(
     emailMaxPerPerson: integer("email_max_per_person").notNull().default(3),
     emailFromName: text("email_from_name"),
     emailFromLocal: text("email_from_local").notNull().default("hello"),
+    /** The logo at the top of the shop's emails (PNG or JPEG: every email client shows those). */
+    emailLogoKey: text("email_logo_key"),
+    /** The shop's postal address, in the footer of its emails; one line per line. */
+    postalAddress: text("postal_address").notNull().default(""),
     sendingDomain: text("sending_domain"),
     sendingDomainId: text("sending_domain_id"),
     sendingDomainStatus: text("sending_domain_status", { enum: ["none", "pending", "verified", "failed"] })

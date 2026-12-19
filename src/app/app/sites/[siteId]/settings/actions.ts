@@ -8,7 +8,15 @@ import { addSendingDomain, refreshSendingDomain, removeSendingDomain } from "@/l
 import { EmailNotConfiguredError } from "@/lib/email/provider";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { connectWooCommerce, disconnectStore } from "@/lib/sales/connections";
-import { removeGreetingImage, setGreetingImage, updateEmailSettings, updateSiteSettings } from "@/lib/site-settings";
+import {
+  removeEmailLogo,
+  removeGreetingImage,
+  setEmailLogo,
+  setGreetingImage,
+  setPostalAddress,
+  updateEmailSettings,
+  updateSiteSettings,
+} from "@/lib/site-settings";
 import { deleteSite, updateSiteDetails } from "@/lib/sites";
 import { requireUser } from "@/lib/session";
 
@@ -108,6 +116,32 @@ export async function uploadGreetingImageAction(
   const file = formData.get("image");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose an image to upload" };
   return run(siteId, () => setGreetingImage(siteId, file));
+}
+
+export async function uploadEmailLogoAction(
+  siteId: string,
+  _prev: SettingsState,
+  formData: FormData,
+): Promise<SettingsState> {
+  await authorize(siteId);
+  const file = formData.get("logo");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose a logo to upload" };
+  return run(siteId, () => setEmailLogo(siteId, file));
+}
+
+export async function removeEmailLogoAction(siteId: string): Promise<void> {
+  await authorize(siteId);
+  await removeEmailLogo(siteId);
+  revalidatePath(`/app/sites/${siteId}/settings`);
+}
+
+export async function savePostalAddressAction(
+  siteId: string,
+  _prev: SettingsState,
+  formData: FormData,
+): Promise<SettingsState> {
+  await authorize(siteId);
+  return run(siteId, () => setPostalAddress(siteId, String(formData.get("postalAddress") ?? "")));
 }
 
 export async function removeGreetingImageAction(siteId: string): Promise<void> {

@@ -10,6 +10,9 @@ import { getStoreConnectionSummary } from "@/lib/sales/connections";
 import { loadSite } from "../load-site";
 import { BuyerEmailsForm } from "./buyer-emails-form";
 import { DeleteSiteForm } from "./delete-site-form";
+import { emailLogoUrl } from "@/lib/email/render";
+import { emailPreviewHtml } from "@/lib/email/preview";
+import { EmailBrandingForm } from "./email-branding-form";
 import { EmailSettingsForm } from "./email-settings-form";
 import { GreetingImageForm } from "./greeting-image-form";
 import { SendingDomain } from "./sending-domain";
@@ -94,6 +97,12 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
                 consentMode: site.consentMode,
                 emailAsk: site.emailAsk,
               }}
+            />
+            <EmailBrandingForm
+              siteId={site.id}
+              logoUrl={site.emailLogoKey ? emailLogoUrl(site.id, site.emailLogoKey) : null}
+              postalAddress={site.postalAddress}
+              previewHtml={emailPreviewHtml(site)}
             />
             <SendingDomain
               siteId={site.id}

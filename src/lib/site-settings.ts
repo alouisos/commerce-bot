@@ -9,7 +9,7 @@ import { ValidationError } from "@/lib/errors";
 import { sniffImageType } from "@/lib/files";
 import { planStatus } from "@/lib/plans";
 import { clearPromptCache } from "@/lib/prompts/cache";
-import { getStorage, greetingImageKey } from "@/lib/storage";
+import { emailLogoKey, getStorage, greetingImageKey } from "@/lib/storage";
 
 const lang = z.string().regex(/^[a-z]{2}$/, "Use a two-letter language code such as en");
 
@@ -175,22 +175,55 @@ export function effectiveEmailMode(
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const IMAGE_EXT = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
 
-export async function setGreetingImage(siteId: string, file: File): Promise<void> {
+/** Checks an uploaded image's size and real type against the allowed types. */
+async function readImage<T extends keyof typeof IMAGE_EXT>(file: File, allowed: readonly T[], what: string): Promise<{ body: Uint8Array; type: T }> {
   if (file.size > MAX_IMAGE_BYTES) throw new ValidationError("The image must be 2 MB or smaller");
   const body = new Uint8Array(await file.arrayBuffer());
   if (body.length > MAX_IMAGE_BYTES) throw new ValidationError("The image must be 2 MB or smaller");
   const sniffed = sniffImageType(body);
-  if (sniffed !== "image/png" && sniffed !== "image/jpeg" && sniffed !== "image/webp") {
-    throw new ValidationError("The image must be a PNG, JPEG or WEBP file");
-  }
+  if (!sniffed || !(allowed as readonly string[]).includes(sniffed)) throw new ValidationError(`The image must be a ${what} file`);
   if (file.type !== sniffed) throw new ValidationError("The file content does not match its type");
+  return { body, type: sniffed as T };
+}
 
+export async function setGreetingImage(siteId: string, file: File): Promise<void> {
+  const { body, type } = await readImage(file, ["image/png", "image/jpeg", "image/webp"], "PNG, JPEG or WEBP");
   const storage = getStorage();
-  const key = greetingImageKey(siteId, IMAGE_EXT[sniffed]);
-  await storage.put(key, body, sniffed);
+  const key = greetingImageKey(siteId, IMAGE_EXT[type]);
+  await storage.put(key, body, type);
   const [prev] = await db.select({ key: sites.greetingImageKey }).from(sites).where(eq(sites.id, siteId));
   await db.update(sites).set({ greetingImageKey: key }).where(eq(sites.id, siteId));
   if (prev?.key) await storage.delete(prev.key);
+}
+
+/** The logo for the shop's emails. No WEBP: Outlook and older mail apps don't show it. */
+export async function setEmailLogo(siteId: string, file: File): Promise<void> {
+  const { body, type } = await readImage(file, ["image/png", "image/jpeg"], "PNG or JPEG");
+  const storage = getStorage();
+  const key = emailLogoKey(siteId, IMAGE_EXT[type]);
+  await storage.put(key, body, type);
+  // The old file stays: emails already delivered point at it and must not show a broken image.
+  await db.update(sites).set({ emailLogoKey: key }).where(eq(sites.id, siteId));
+}
+
+/** Later emails go without a logo; the file stays for emails already delivered. */
+export async function removeEmailLogo(siteId: string): Promise<void> {
+  await db.update(sites).set({ emailLogoKey: null }).where(eq(sites.id, siteId));
+}
+
+const POSTAL_MAX = 300;
+
+/** The postal address in the footer of the shop's emails: up to 6 short lines. */
+export async function setPostalAddress(siteId: string, value: string): Promise<void> {
+  const lines = value
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  if (lines.length > 6) throw new ValidationError("Keep the address to 6 lines or fewer");
+  const address = lines.join("\n");
+  if (address.length > POSTAL_MAX) throw new ValidationError(`Keep the address under ${POSTAL_MAX} characters`);
+  await db.update(sites).set({ postalAddress: address }).where(eq(sites.id, siteId));
 }
 
 export async function removeGreetingImage(siteId: string): Promise<void> {

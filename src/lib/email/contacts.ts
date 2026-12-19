@@ -9,6 +9,7 @@ import { appBaseUrl } from "@/lib/widget/config";
 import { findOwnedConversation } from "@/lib/widget/conversation";
 import type { WidgetSite } from "@/lib/widget/guard";
 import { fromAddress } from "./domain";
+import { emailBrand, renderConfirmation } from "./render";
 import { sendSiteMail } from "./send";
 
 export const CONFIRM_VALID_MS = 7 * 86400_000;
@@ -30,14 +31,12 @@ async function sendConfirmation(
   site: WidgetSite,
   contact: { email: string; token: string; language: string },
 ): Promise<void> {
-  const { copy } = emailCopyFor(contact.language);
-  const link = `${appBaseUrl()}/e/confirm/${contact.token}`;
-  await sendSiteMail(site.id, "confirm", {
-    from: fromAddress(site),
-    to: contact.email,
-    subject: fillSite(copy.confirmSubject, site.name),
-    text: `${fillSite(copy.confirmBody, site.name)}\n\n${link}\n`,
+  const { subject, html, text } = renderConfirmation({
+    brand: emailBrand(site),
+    language: emailCopyFor(contact.language).language,
+    link: `${appBaseUrl()}/e/confirm/${contact.token}`,
   });
+  await sendSiteMail(site.id, "confirm", { from: fromAddress(site), to: contact.email, subject, text, html });
 }
 
 export async function subscribe(

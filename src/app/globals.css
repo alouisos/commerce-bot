@@ -1664,6 +1664,28 @@ html:has(.cx) {
     height: 100%;
     object-fit: cover;
   }
+  /* An email logo is wide and sits on the email's white card: the preview shows it that way. */
+  .image-preview-logo {
+    width: 12rem;
+    height: 4.5rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 4px;
+    background: #ffffff;
+    color: #5c626a;
+  }
+  .image-preview-logo > img {
+    object-fit: contain;
+  }
+  /* The email as customers see it: its own light page inside the dark admin, like a printed proof. */
+  .email-preview {
+    display: block;
+    width: 100%;
+    max-width: 40rem;
+    height: 38rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 4px;
+    background: #ffffff;
+  }
   .image-actions {
     display: flex;
     flex-direction: column;
@@ -1684,6 +1706,10 @@ html:has(.cx) {
     .image-preview {
       width: 4rem;
       height: 4rem;
+    }
+    .image-preview-logo {
+      width: 9rem;
+      height: 3.5rem;
     }
   }
 
