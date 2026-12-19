@@ -14,6 +14,7 @@ export const JOBS = {
   verifyOrder: "verify-order",
   usageNotices: "usage-notices",
   pollOrders: "poll-orders",
+  dmarcCheck: "dmarc-check",
 } as const;
 
 export type JobName = (typeof JOBS)[keyof typeof JOBS];
@@ -29,6 +30,7 @@ export type JobData = {
   retention: Record<string, never>;
   "poll-orders": Record<string, never>;
   "usage-notices": Record<string, never>;
+  "dmarc-check": Record<string, never>;
   "verify-order": {
     siteId: string;
     sid: string;

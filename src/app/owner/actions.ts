@@ -9,7 +9,9 @@ import { isPlatformOwner } from "@/lib/access";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { cancelInvite, createInvite, INVITE_PLANS, resendInvite, type InvitePlan } from "@/lib/invites";
 import { parseLimitsForm, setAccountLimits, setTrialEnd } from "@/lib/limits";
+import { resumeSending } from "@/lib/email/reputation";
 import { removeAccount, restoreAccount } from "@/lib/owner/accounts";
+import { isUuid } from "@/lib/widget/conversation";
 import { PLAN_LIMITS, type PlanId } from "@/lib/plans";
 import { requireUser } from "@/lib/session";
 
@@ -115,4 +117,12 @@ export async function restoreAccountAction(accountId: string, _prev: OwnerFormSt
   }
   revalidatePath("/owner");
   return { saved: true };
+}
+
+/** Lets a site paused for its bounce or complaint rate send again. */
+export async function resumeSendingAction(siteId: string, accountId: string): Promise<void> {
+  await requireOwner();
+  if (!isUuid(siteId)) notFound();
+  await resumeSending(siteId);
+  revalidatePath(`/owner/accounts/${accountId}`);
 }

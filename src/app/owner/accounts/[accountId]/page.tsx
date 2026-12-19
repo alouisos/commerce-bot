@@ -14,6 +14,8 @@ import { requireUser } from "@/lib/session";
 import { isUuid } from "@/lib/widget/conversation";
 import { getAccountStats } from "@/lib/stats/platform";
 import { PLAN_LIMITS } from "@/lib/plans";
+import { siteReputation } from "@/lib/email/reputation";
+import { resumeSendingAction } from "@/app/owner/actions";
 import { LimitsForm } from "./limits-form";
 
 /** One account's numbers for the platform owner. Numbers only: no transcripts, no visitors' emails. */
@@ -42,6 +44,7 @@ export default async function OwnerAccountPage({ params, searchParams }: PagePro
     getDailyConversations(ids, range),
     getAccountStats(range),
   ]);
+  const reputations = new Map(await Promise.all(siteRows.map(async (s) => [s.id, await siteReputation(s.id)] as const)));
   const cost = accountStats.find((s) => s.accountId === account.id)?.aiCostMicros ?? 0;
   const now = new Date();
 
@@ -72,6 +75,20 @@ export default async function OwnerAccountPage({ params, searchParams }: PagePro
         <StatTile label="Unanswered" value={String(totals.unanswered)} />
         <StatTile label="AI cost" value={usd(cost)} />
       </dl>
+      {siteRows
+        .filter((s) => s.emailPausedAt)
+        .map((s) => (
+          <div key={s.id} className="notice notice-crit flex flex-wrap items-center gap-3">
+            <p>
+              <strong>{s.name}: customer emails paused</strong> {relativeTime(s.emailPausedAt!, now)}. {s.emailPauseReason}.
+            </p>
+            <form action={resumeSendingAction.bind(null, s.id, account.id)} className="ml-auto">
+              <button type="submit" className="btn-sm">
+                Resume sending
+              </button>
+            </form>
+          </div>
+        ))}
       <DailyBarChart data={daily} title="Conversations per day (UTC), all sites" />
       <div className="panel table-wrap">
           <table>
@@ -82,6 +99,9 @@ export default async function OwnerAccountPage({ params, searchParams }: PagePro
             <th>Conversations</th>
             <th>Emails</th>
             <th>Unanswered</th>
+            <th>Sent, 30 days</th>
+            <th>Bounced</th>
+            <th>Complaints</th>
             <th>Crawl</th>
             <th>Last seen</th>
           </tr>
@@ -96,6 +116,9 @@ export default async function OwnerAccountPage({ params, searchParams }: PagePro
                 <td>{t.conversations}</td>
                 <td>{t.emailsCaptured}</td>
                 <td>{t.unanswered}</td>
+                <td>{reputations.get(s.id)!.sends}</td>
+                <td>{reputations.get(s.id)!.bounces}</td>
+                <td>{reputations.get(s.id)!.complaints}</td>
                 <td>{crawlStatusLabel(s, now)}</td>
                 <td>{s.lastSeenAt ? relativeTime(s.lastSeenAt, now) : "Not installed yet"}</td>
               </tr>

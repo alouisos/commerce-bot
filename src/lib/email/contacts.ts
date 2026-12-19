@@ -3,13 +3,13 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, gt } from "drizzle-orm";
 import { db } from "@/db/client";
 import { contacts, conversations, leads, sites } from "@/db/schema";
-import { liftErasure } from "@/lib/buyers/suppression";
+import { isUndeliverable, liftErasure } from "@/lib/buyers/suppression";
 import { copyFor, emailCopyFor, fillSite } from "@/lib/copy/defaults";
 import { appBaseUrl } from "@/lib/widget/config";
 import { findOwnedConversation } from "@/lib/widget/conversation";
 import type { WidgetSite } from "@/lib/widget/guard";
 import { fromAddress } from "./domain";
-import { sendMail } from "./provider";
+import { sendSiteMail } from "./send";
 
 export const CONFIRM_VALID_MS = 7 * 86400_000;
 
@@ -32,7 +32,7 @@ async function sendConfirmation(
 ): Promise<void> {
   const { copy } = emailCopyFor(contact.language);
   const link = `${appBaseUrl()}/e/confirm/${contact.token}`;
-  await sendMail({
+  await sendSiteMail(site.id, "confirm", {
     from: fromAddress(site),
     to: contact.email,
     subject: fillSite(copy.confirmSubject, site.name),
@@ -46,6 +46,9 @@ export async function subscribe(
   now: Date = new Date(),
 ): Promise<void> {
   const email = input.email.trim().toLowerCase();
+  // It bounced or complained here before: nothing is recorded and nothing is sent. The visitor sees the
+  // same thanks, so the card doesn't reveal which addresses those are.
+  if (await isUndeliverable(site.id, email)) return;
   const conversationId = await findOwnedConversation(site.id, input.sid, input.cid);
   const consent = {
     status: "pending" as const,

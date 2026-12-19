@@ -17,6 +17,7 @@ async function main() {
   await boss.schedule(JOBS.pollOrders, "*/30 * * * *");
   await boss.schedule(JOBS.retention, "30 3 * * *");
   await boss.schedule(JOBS.usageNotices, "0 9 * * *");
+  await boss.schedule(JOBS.dmarcCheck, "20 5 * * *");
   console.log("[worker] started");
   const stop = async () => {
     await boss.stop();

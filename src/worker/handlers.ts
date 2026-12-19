@@ -2,6 +2,7 @@ import type { PgBoss } from "pg-boss";
 import { JOBS, type JobData, type JobName } from "@/lib/jobs";
 import { crawlSite } from "@/lib/crawl/crawl-site";
 import { weeklyRecrawl } from "@/lib/crawl/recrawl";
+import { checkAllDmarc } from "@/lib/email/dmarc";
 import { emailTick } from "@/lib/email/schedule";
 import { generateSiteInsights } from "@/lib/insights/generate";
 import { sendDailyInsightEmails } from "@/lib/insights/email";
@@ -47,6 +48,10 @@ export const handlers: Handlers = {
   [JOBS.usageNotices]: async () => {
     const n = await sendUsageNotices();
     if (n) console.log(`[notices] sent ${n}`);
+  },
+  [JOBS.dmarcCheck]: async () => {
+    const missing = await checkAllDmarc();
+    if (missing) console.log(`[dmarc] ${missing} sending domains without a DMARC record`);
   },
   [JOBS.retention]: async () => {
     const out = await applyRetention();

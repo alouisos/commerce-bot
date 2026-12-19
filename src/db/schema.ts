@@ -110,6 +110,16 @@ export const sites = pgTable(
     sendingDomainStatus: text("sending_domain_status", { enum: ["none", "pending", "verified", "failed"] })
       .notNull()
       .default("none"),
+    /** Set when the site's bounce or complaint rate got too high: it sends nothing until a platform owner resumes it. */
+    /** Whether the sending domain publishes a DMARC record, last we looked (src/lib/email/dmarc.ts). */
+    dmarcStatus: text("dmarc_status", { enum: ["unknown", "missing", "present"] })
+      .notNull()
+      .default("unknown"),
+    dmarcCheckedAt: timestamp("dmarc_checked_at"),
+    emailPausedAt: timestamp("email_paused_at"),
+    emailPauseReason: text("email_pause_reason"),
+    /** When a platform owner last resumed sending: the rates count only what was sent after it. */
+    emailResumedAt: timestamp("email_resumed_at"),
     retentionMonths: integer("retention_months").notNull().default(24),
     /** Whether the widget offers visitors the email consent card. */
     emailAsk: boolean("email_ask").notNull().default(true),
@@ -601,10 +611,34 @@ export const emailSuppressions = pgTable(
       .references(() => sites.id, { onDelete: "cascade" }),
     /** sha256 of the lowercased address, base64url. */
     emailHash: text("email_hash").notNull(),
-    reason: text("reason", { enum: ["erased", "unsubscribed"] }).notNull(),
+    /** bounced and complained come from the provider's events and are never lifted by a new opt-in. */
+    reason: text("reason", { enum: ["erased", "unsubscribed", "bounced", "complained"] }).notNull(),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("email_suppressions_site_hash_idx").on(t.siteId, t.emailHash)],
+);
+
+/**
+ * Every email a site sent to a person (confirmations, chat follow-ups, buyer emails), without the address:
+ * the provider's bounce and complaint events land here, and the site's rates are counted from it.
+ */
+export const emailSends = pgTable(
+  "email_sends",
+  {
+    id: id(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["confirm", "chat", "buyer"] }).notNull(),
+    providerId: text("provider_id"),
+    sentAt: timestamp("sent_at").notNull(),
+    outcome: text("outcome", { enum: ["bounced", "complained"] }),
+    outcomeAt: timestamp("outcome_at"),
+  },
+  (t) => [
+    uniqueIndex("email_sends_provider_idx").on(t.providerId),
+    index("email_sends_site_sent_idx").on(t.siteId, t.sentAt),
+  ],
 );
 
 /** A purchase attributed to the bot. Unattributed orders are never stored. */
@@ -698,5 +732,6 @@ export type StoreConnection = typeof storeConnections.$inferSelect;
 export type Buyer = typeof buyers.$inferSelect;
 export type BuyerOrder = typeof buyerOrders.$inferSelect;
 export type BuyerEmail = typeof buyerEmails.$inferSelect;
+export type EmailSend = typeof emailSends.$inferSelect;
 export type BuyerFeedback = typeof buyerFeedback.$inferSelect;
 export type AccountInvite = typeof accountInvites.$inferSelect;

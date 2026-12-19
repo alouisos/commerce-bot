@@ -70,6 +70,8 @@ export async function applyRetention(now: Date = new Date()): Promise<{
     for (const b of gone) if (b.status === "unsubscribed") await suppress(b.site_id, b.email, "unsubscribed", tx);
     return gone.length;
   });
+  // The send log feeds the 30-day bounce and complaint rates; it holds no addresses.
+  await db.execute(sql`DELETE FROM email_sends WHERE sent_at < ${at} - interval '90 days'`);
   // Rate-limit counters only matter for their window (at most a day).
   await db.execute(sql`DELETE FROM rate_limits WHERE window_start < ${at} - interval '2 days'`);
   return { conversations, impressions, leads, emails, contacts, sales, buyerOrders, buyers };

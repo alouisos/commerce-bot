@@ -20,7 +20,7 @@ import { effectiveEmailMode } from "@/lib/site-settings";
 import { countEmailSent } from "@/lib/usage/meter";
 import { appBaseUrl } from "@/lib/widget/config";
 import { canDraftEmail, canSendEmail, fromAddress } from "./domain";
-import { sendMail } from "./provider";
+import { sendSiteMail } from "./send";
 import { oneClickUrl, renderEmail, unsubscribePageUrl } from "./render";
 import { writeEmail, type CallModel } from "./writer";
 
@@ -283,7 +283,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     language: claimed.language,
   });
   try {
-    const { id: providerId } = await sendMail({
+    const { id: providerId } = await sendSiteMail(site.id, "chat", {
       from: fromAddress(site),
       to: contact.email,
       subject: claimed.subject,
@@ -293,7 +293,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
         "List-Unsubscribe": `<${oneClickUrl(contact.token)}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
-    });
+    }, now);
     await setStatus(id, { status: "sent", sentAt: now, providerId, error: null }, now);
     await countEmailSent(account.id, now);
     return "sent";

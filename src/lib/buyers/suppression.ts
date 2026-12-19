@@ -18,13 +18,31 @@ type Inserter = Pick<typeof db, "insert">;
 export async function suppress(
   siteId: string,
   email: string,
-  reason: "erased" | "unsubscribed",
+  reason: "erased" | "unsubscribed" | "bounced" | "complained",
   executor: Inserter = db,
 ): Promise<void> {
+  const hard = reason === "bounced" || reason === "complained";
   await executor
     .insert(emailSuppressions)
     .values({ siteId, emailHash: emailHash(email), reason })
-    .onConflictDoNothing({ target: [emailSuppressions.siteId, emailSuppressions.emailHash] });
+    .onConflictDoUpdate({
+      target: [emailSuppressions.siteId, emailSuppressions.emailHash],
+      set: { reason },
+      // A bounce or complaint replaces an "erased" row, which a new opt-in would lift; anything else stays.
+      setWhere: hard ? sql`${emailSuppressions.reason} = 'erased'` : sql`false`,
+    });
+}
+
+/**
+ * The address bounced or complained on this site: not even a confirmation email goes to it again, and a
+ * new opt-in doesn't lift it.
+ */
+export async function isUndeliverable(siteId: string, email: string): Promise<boolean> {
+  const [row] = await db
+    .select({ reason: emailSuppressions.reason })
+    .from(emailSuppressions)
+    .where(and(eq(emailSuppressions.siteId, siteId), eq(emailSuppressions.emailHash, emailHash(email))));
+  return row?.reason === "bounced" || row?.reason === "complained";
 }
 
 /**

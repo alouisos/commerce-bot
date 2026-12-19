@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { sites, type Account, type Site } from "@/db/schema";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { planStatus } from "@/lib/plans";
+import { checkDmarc } from "./dmarc";
 import { atMonthlyLimit } from "@/lib/usage/levels";
 import { getMonthUsage } from "@/lib/usage/meter";
 import {
@@ -49,7 +50,7 @@ export async function addSendingDomain(siteId: string, input: string): Promise<D
   }
   await db
     .update(sites)
-    .set({ sendingDomain: domain, sendingDomainId: claimed.id, sendingDomainStatus: claimed.status })
+    .set({ sendingDomain: domain, sendingDomainId: claimed.id, sendingDomainStatus: claimed.status, dmarcStatus: "unknown", dmarcCheckedAt: null })
     .where(eq(sites.id, siteId));
   // Switching to another domain: the one left behind goes, unless another site still uses it.
   if (site.sendingDomainId && site.sendingDomainId !== claimed.id) await releaseProviderDomain(site.sendingDomainId);
@@ -127,6 +128,8 @@ export async function refreshSendingDomain(siteId: string): Promise<{ status: Do
   }
   const status = mapStatus(remote.status);
   await db.update(sites).set({ sendingDomainStatus: status }).where(eq(sites.id, siteId));
+  // Not the provider's job: a DNS lookup of our own, which never fails the refresh.
+  if (status === "verified") await checkDmarc(siteId).catch((err) => console.error("dmarc check failed", { siteId }, err));
   return { status, records: remote.records };
 }
 
@@ -145,18 +148,20 @@ export async function removeSendingDomain(siteId: string): Promise<void> {
   const [site] = await db.select({ sendingDomainId: sites.sendingDomainId }).from(sites).where(eq(sites.id, siteId));
   await db
     .update(sites)
-    .set({ sendingDomain: null, sendingDomainId: null, sendingDomainStatus: "none" })
+    .set({ sendingDomain: null, sendingDomainId: null, sendingDomainStatus: "none", dmarcStatus: "unknown", dmarcCheckedAt: null })
     .where(eq(sites.id, siteId));
   if (site?.sendingDomainId) await releaseProviderDomain(site.sendingDomainId);
 }
 
 /** A verified domain, a plan that's still active, and emails left this month. */
 export async function canSendEmail(
-  site: Pick<Site, "sendingDomain" | "sendingDomainStatus">,
+  site: Pick<Site, "sendingDomain" | "sendingDomainStatus" | "emailPausedAt">,
   account: Account,
   now: Date = new Date(),
 ): Promise<boolean> {
   if (!site.sendingDomain || site.sendingDomainStatus !== "verified") return false;
+  // Paused for a high bounce or complaint rate (src/lib/email/reputation.ts).
+  if (site.emailPausedAt) return false;
   const status = planStatus(account, now);
   if (status.expired) return false;
   const { emails } = await getMonthUsage(account.id, now);
@@ -165,7 +170,7 @@ export async function canSendEmail(
 
 /** Whether to offer emails or write new ones: sendable, and this month's conversations and emails aren't used up. */
 export async function canDraftEmail(
-  site: Pick<Site, "sendingDomain" | "sendingDomainStatus">,
+  site: Pick<Site, "sendingDomain" | "sendingDomainStatus" | "emailPausedAt">,
   account: Account,
   now: Date = new Date(),
 ): Promise<boolean> {
@@ -183,7 +188,7 @@ export function fromAddress(site: Pick<Site, "name" | "emailFromName" | "emailFr
  * sending domain is verified, the plan is active and this month's emails and conversations aren't used up.
  */
 export async function canOfferEmail(
-  site: Pick<Site, "emailAsk" | "sendingDomain" | "sendingDomainStatus">,
+  site: Pick<Site, "emailAsk" | "sendingDomain" | "sendingDomainStatus" | "emailPausedAt">,
   account: Account,
   now: Date = new Date(),
 ): Promise<boolean> {

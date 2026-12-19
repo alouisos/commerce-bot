@@ -4,7 +4,7 @@ import { and, eq, gt, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, buyerEmails, buyerOrders, buyers, sites, storeConnections, type BuyerEmail } from "@/db/schema";
 import { canDraftEmail, canSendEmail, fromAddress } from "@/lib/email/domain";
-import { sendMail } from "@/lib/email/provider";
+import { sendSiteMail } from "@/lib/email/send";
 import { buyerOneClickUrl, buyerUnsubscribePageUrl, feedbackUrl, renderEmail } from "@/lib/email/render";
 import type { CallModel } from "@/lib/email/writer";
 import { planStatus } from "@/lib/plans";
@@ -231,7 +231,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     feedbackUrl: feedbackUrl(claimed.feedbackToken),
   });
   try {
-    const { id: providerId } = await sendMail({
+    const { id: providerId } = await sendSiteMail(site.id, "buyer", {
       from: fromAddress(site),
       to: buyer.email,
       subject: claimed.subject,
@@ -241,7 +241,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
         "List-Unsubscribe": `<${buyerOneClickUrl(buyer.token)}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
-    });
+    }, now);
     await update(id, { status: "sent", sentAt: now, providerId, error: null }, now);
     await countEmailSent(account.id, now);
     return "sent";

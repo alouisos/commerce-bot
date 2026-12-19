@@ -102,6 +102,8 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
               suggested={registrableHost(site.baseUrl)}
               fromLocal={site.emailFromLocal}
               records={records}
+              dmarc={site.dmarcStatus}
+              pausedReason={site.emailPausedAt ? site.emailPauseReason : null}
             />
             <BuyerEmailsForm siteId={site.id} mode={site.buyerEmails} canAutoSend={canAutoSend} paused={paused} />
           </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import type { DmarcStatus } from "@/lib/email/dmarc";
 import type { DnsRecord } from "@/lib/email/provider";
 import {
   addSendingDomainAction,
@@ -19,7 +20,13 @@ type Props = {
   suggested: string;
   fromLocal: string;
   records: DnsRecord[];
+  dmarc: DmarcStatus;
+  /** Why sending is paused for this site, if it is. */
+  pausedReason: string | null;
 };
+
+/** The DMARC record to suggest; kept in step with SUGGESTED_DMARC in src/lib/email/dmarc.ts. */
+const DMARC_VALUE = "v=DMARC1; p=none;";
 
 /** The domain's state as a badge in the card's header strip. */
 const DOMAIN_STATUS: Record<Status, { label: string; badge: string }> = {
@@ -31,7 +38,7 @@ const DOMAIN_STATUS: Record<Status, { label: string; badge: string }> = {
 
 const RECORD_BADGE: Record<string, string> = { verified: "badge badge-ok", failed: "badge badge-crit" };
 
-export function SendingDomain({ siteId, domain, status, suggested, fromLocal, records }: Props) {
+export function SendingDomain({ siteId, domain, status, suggested, fromLocal, records, dmarc, pausedReason }: Props) {
   const [addState, add, adding] = useActionState<SettingsState, FormData>(addSendingDomainAction.bind(null, siteId), {});
   const [checkState, check, checking] = useActionState<SettingsState>(refreshSendingDomainAction.bind(null, siteId), {});
   const remove = removeSendingDomainAction.bind(null, siteId);
@@ -63,6 +70,61 @@ export function SendingDomain({ siteId, domain, status, suggested, fromLocal, re
               Emails are sent from {fromLocal}@{domain}.
             </span>
           </p>
+          {pausedReason && (
+            <p role="alert" className="notice notice-crit">
+              <span className="lamp lamp-crit" aria-hidden="true" />
+              <span>
+                <strong>Emails to customers are paused.</strong> {pausedReason}. Sending more to addresses that bounce
+                or complain would hurt your delivery. Drafts and scheduled emails wait; we&apos;ll contact you to
+                resume.
+              </span>
+            </p>
+          )}
+          {dmarc === "missing" && (
+            <div className="notice notice-warn flex flex-col items-start gap-2">
+              <p>
+                <span className="lamp lamp-warn" aria-hidden="true" />{" "}
+                <strong>Add a DMARC record.</strong> Gmail and Yahoo trust emails more when the domain has one. This
+                record only asks for monitoring: it doesn&apos;t change how your emails are delivered.
+              </p>
+              <div className="dns-records table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Name</th>
+                      <th>Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="dns-type">TXT</td>
+                      <td data-label="Name">
+                        <span className="dns-value">
+                          <code>_dmarc.{domain}</code>
+                          <CopyValue value={`_dmarc.${domain}`} what="DMARC record name" />
+                        </span>
+                      </td>
+                      <td data-label="Value">
+                        <span className="dns-value">
+                          <code>{DMARC_VALUE}</code>
+                          <CopyValue value={DMARC_VALUE} what="DMARC record value" />
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <form action={check} className="flex items-center gap-3">
+                <button type="submit" disabled={checking} aria-busy={checking || undefined} className="btn-sm">
+                  Check again
+                </button>
+                <span role="status" className="settings-status">
+                  {checking ? "Checking…" : checkState.error ? checkState.error : ""}
+                </span>
+              </form>
+            </div>
+          )}
           <form action={remove} className="settings-foot settings-foot-plain">
             <button type="submit" className="btn-danger-quiet">
               Remove
