@@ -204,6 +204,13 @@
       "when": 1797671527168,
       "tag": "0028_email_branding",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797843809801,
+      "tag": "0029_email_logo_size",
+      "breakpoints": true
     }
   ]
 }

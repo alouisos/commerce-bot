@@ -1,6 +1,6 @@
 // A sample follow-up email for the settings page: the real template with the shop's brand and invented text.
 import type { Site } from "@/db/schema";
-import { emailBrand, renderEmail } from "./render";
+import { emailBrand, renderEmail, type BrandSite } from "./render";
 
 const SAMPLE = {
   en: {
@@ -15,7 +15,7 @@ const SAMPLE = {
   },
 };
 
-export function emailPreviewHtml(site: Pick<Site, "id" | "name" | "accentColor" | "emailLogoKey" | "postalAddress" | "baseUrl" | "defaultLanguage">): string {
+export function emailPreviewHtml(site: BrandSite & Pick<Site, "baseUrl" | "defaultLanguage">): string {
   const language = site.defaultLanguage === "el" ? "el" : "en";
   const sample = SAMPLE[language];
   const url = site.baseUrl;

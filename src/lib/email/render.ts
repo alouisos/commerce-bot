@@ -51,6 +51,8 @@ export type EmailBrand = {
   /** The shop's accent colour (#rrggbb), the same one its chat widget uses. */
   accent: string;
   logoUrl: string | null;
+  /** The logo's pixel size, when known: it sets the drawn width, and whether the name goes beside it. */
+  logoSize: { width: number; height: number } | null;
   /** The shop's postal address, one line per line; empty when the owner hasn't given one. */
   postalAddress: string;
 };
@@ -58,11 +60,18 @@ export type EmailBrand = {
 /** The public URL of a site's email logo: the storage key's random file name makes it unguessable and cache-safe. */
 export const emailLogoUrl = (siteId: string, key: string) => `${appBaseUrl()}/e/logo/${siteId}/${key.split("/").pop()}`;
 
-export function emailBrand(site: Pick<Site, "id" | "name" | "accentColor" | "emailLogoKey" | "postalAddress">): EmailBrand {
+export type BrandSite = Pick<
+  Site,
+  "id" | "name" | "accentColor" | "emailLogoKey" | "emailLogoWidth" | "emailLogoHeight" | "postalAddress"
+>;
+
+export function emailBrand(site: BrandSite): EmailBrand {
+  const known = site.emailLogoKey && site.emailLogoWidth && site.emailLogoHeight;
   return {
     name: site.name,
     accent: site.accentColor,
     logoUrl: site.emailLogoKey ? emailLogoUrl(site.id, site.emailLogoKey) : null,
+    logoSize: known ? { width: site.emailLogoWidth!, height: site.emailLogoHeight! } : null,
     postalAddress: site.postalAddress,
   };
 }
@@ -136,11 +145,30 @@ const FONT = `-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial
 
 type Palette = ReturnType<typeof emailPalette>;
 
+const LOGO_HEIGHT = 40;
+const LOGO_MAX_WIDTH = 200;
+/** Narrower than this (width over height), a logo is a mark, not a wordmark: the shop's name goes beside it. */
+const WORDMARK_RATIO = 2;
+
 function header(brand: EmailBrand, p: Palette): string {
   const name = escapeHtml(brand.name);
-  const mark = brand.logoUrl
-    ? `<img src="${escapeHtml(brand.logoUrl)}" alt="${name}" height="40" style="display:block;height:40px;width:auto;max-width:200px;border:0;outline:none;text-decoration:none">`
-    : `<span style="font-family:${FONT};font-size:20px;line-height:28px;font-weight:700;color:${p.ink};letter-spacing:-0.01em">${name}</span>`;
+  const nameText = (size: number) =>
+    `<span style="font-family:${FONT};font-size:${size}px;line-height:28px;font-weight:700;color:${p.ink};letter-spacing:-0.01em">${name}</span>`;
+  if (!brand.logoUrl) return `<tr><td style="padding:28px 32px 20px;border-bottom:1px solid ${p.rule}">${nameText(20)}</td></tr>`;
+
+  // Width and height in attributes too: Outlook ignores CSS sizes on images.
+  const ratio = brand.logoSize ? brand.logoSize.width / brand.logoSize.height : null;
+  const width = ratio ? Math.min(LOGO_MAX_WIDTH, Math.round(LOGO_HEIGHT * ratio)) : null;
+  const height = ratio && width ? Math.round(width / ratio) : LOGO_HEIGHT;
+  const size = width
+    ? `width="${width}" height="${height}" style="display:block;width:${width}px;height:${height}px;`
+    : `height="${LOGO_HEIGHT}" style="display:block;height:${LOGO_HEIGHT}px;width:auto;max-width:${LOGO_MAX_WIDTH}px;`;
+  const besideName = ratio !== null && ratio < WORDMARK_RATIO;
+  // With the name written beside it, the image is decoration to a screen reader; alone, it carries the name.
+  const img = `<img src="${escapeHtml(brand.logoUrl)}" alt="${besideName ? "" : name}" ${size}border:0;outline:none;text-decoration:none">`;
+  const mark = besideName
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td valign="middle" style="padding:0 12px 0 0">${img}</td><td valign="middle">${nameText(19)}</td></tr></table>`
+    : img;
   return `<tr><td style="padding:28px 32px 20px;border-bottom:1px solid ${p.rule}">${mark}</td></tr>`;
 }
 

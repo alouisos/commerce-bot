@@ -9,7 +9,7 @@ const base = {
   links: ["https://milianjo.com/product/shampoo/"],
   messageId: "m1",
   ref: "ref123",
-  brand: { name: "Milian Jo", accent: "#08d9d6", logoUrl: null, postalAddress: "" } as EmailBrand,
+  brand: { name: "Milian Jo", accent: "#08d9d6", logoUrl: null, logoSize: null, postalAddress: "" } as EmailBrand,
   unsubscribeUrl: "http://localhost:3000/e/u/tok123",
   imageUrl: (id: string) => (id === "img1" ? "http://localhost:3000/api/widget/image/img1?key=pk" : null),
   language: "en",
@@ -95,6 +95,16 @@ describe("the shop's brand", () => {
     expect(without.html).toContain(">Milian Jo</span>");
   });
 
+  it("writes the name beside a square logo, and leaves a wordmark alone", () => {
+    const logoUrl = "http://localhost:3000/e/logo/s/l.png";
+    const square = renderEmail({ ...base, brand: { ...base.brand, logoUrl, logoSize: { width: 400, height: 400 } }, body: "Hi" }).html;
+    expect(square).toContain('alt="" width="40" height="40"');
+    expect(square).toMatch(/<img [^>]+><\/td><td valign="middle"><span [^>]+>Milian Jo<\/span>/);
+    const wide = renderEmail({ ...base, brand: { ...base.brand, logoUrl, logoSize: { width: 600, height: 100 } }, body: "Hi" }).html;
+    expect(wide).toContain('alt="Milian Jo" width="200" height="33"');
+    expect(wide).not.toContain(">Milian Jo</span>");
+  });
+
   it("prints the postal address in the footer of both versions", () => {
     const brand = { ...base.brand, postalAddress: "Ermou 12\n105 63 Athens" };
     const { html, text } = renderEmail({ ...base, brand, body: "Hi" });
@@ -103,8 +113,14 @@ describe("the shop's brand", () => {
   });
 
   it("builds the brand from a site", () => {
-    const site = { id: "s1", name: "Milian Jo", accentColor: "#123456", emailLogoKey: "sites/s1/email-logo/abc.png", postalAddress: "" };
-    expect(emailBrand(site)).toEqual({ name: "Milian Jo", accent: "#123456", logoUrl: "http://localhost:3000/e/logo/s1/abc.png", postalAddress: "" });
+    const site = { id: "s1", name: "Milian Jo", accentColor: "#123456", emailLogoKey: "sites/s1/email-logo/abc.png", emailLogoWidth: 400, emailLogoHeight: 400, postalAddress: "" };
+    expect(emailBrand(site)).toEqual({
+      name: "Milian Jo",
+      accent: "#123456",
+      logoUrl: "http://localhost:3000/e/logo/s1/abc.png",
+      logoSize: { width: 400, height: 400 },
+      postalAddress: "",
+    });
   });
 
   it("puts the feedback link in a button", () => {

@@ -9,8 +9,16 @@ import { removeEmailLogo, setEmailLogo, setPostalAddress } from "@/lib/site-sett
 import { resetDb } from "../helpers/db";
 import { makeAccount, makeSite } from "../helpers/factories";
 
-const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const png = (extra = 0) => new File([new Uint8Array([...PNG, ...new Array(extra).fill(1)])], "logo.png", { type: "image/png" });
+/** A PNG's signature and IHDR header, enough for the type and size checks. */
+const pngBytes = (width: number, height: number) => {
+  const b = new Uint8Array(33);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(b.buffer).setUint32(16, width);
+  new DataView(b.buffer).setUint32(20, height);
+  return b;
+};
+const png = (extra = 0, width = 400, height = 400) =>
+  new File([new Uint8Array([...pngBytes(width, height), ...new Array(extra).fill(1)])], "logo.png", { type: "image/png" });
 const reload = async (id: string) => (await db.select().from(sites).where(eq(sites.id, id)))[0];
 const fetchLogo = (siteId: string, file: string) =>
   logoGET(new Request(`http://localhost:3000/e/logo/${siteId}/${file}`), { params: Promise.resolve({ siteId, file }) });
@@ -22,8 +30,12 @@ describe("email logo", () => {
     const site = await makeSite((await makeAccount()).id);
     const webp = new File([new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 ")], "a.webp", { type: "image/webp" });
     await expect(setEmailLogo(site.id, webp)).rejects.toBeInstanceOf(ValidationError);
-    await setEmailLogo(site.id, png());
-    expect((await reload(site.id)).emailLogoKey).toMatch(new RegExp(`^sites/${site.id}/email-logo/[0-9a-f-]{36}\\.png$`));
+    await setEmailLogo(site.id, png(0, 640, 160));
+    const after = await reload(site.id);
+    expect(after.emailLogoKey).toMatch(new RegExp(`^sites/${site.id}/email-logo/[0-9a-f-]{36}\\.png$`));
+    expect([after.emailLogoWidth, after.emailLogoHeight]).toEqual([640, 160]);
+    const broken = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "b.png", { type: "image/png" });
+    await expect(setEmailLogo(site.id, broken)).rejects.toBeInstanceOf(ValidationError);
   });
 
   it("serves every logo the site uploaded, so delivered emails keep theirs; removing only stops later use", async () => {
@@ -40,6 +52,7 @@ describe("email logo", () => {
     }
     await removeEmailLogo(site.id);
     expect((await reload(site.id)).emailLogoKey).toBeNull();
+    expect((await reload(site.id)).emailLogoWidth).toBeNull();
     expect((await fetchLogo(site.id, second)).status).toBe(200);
   });
 

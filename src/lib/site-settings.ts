@@ -6,7 +6,7 @@ import { MODEL_CHOICES } from "@/lib/ai/models";
 import { PERSONALITIES, PERSONALITY_NOTES_MAX } from "@/lib/chat/personality";
 import { ANSWER_STYLES } from "@/lib/chat/style";
 import { ValidationError } from "@/lib/errors";
-import { sniffImageType } from "@/lib/files";
+import { imageSize, sniffImageType } from "@/lib/files";
 import { planStatus } from "@/lib/plans";
 import { clearPromptCache } from "@/lib/prompts/cache";
 import { emailLogoKey, getStorage, greetingImageKey } from "@/lib/storage";
@@ -200,15 +200,20 @@ export async function setGreetingImage(siteId: string, file: File): Promise<void
 export async function setEmailLogo(siteId: string, file: File): Promise<void> {
   const { body, type } = await readImage(file, ["image/png", "image/jpeg"], "PNG or JPEG");
   const storage = getStorage();
+  const size = imageSize(body);
+  if (!size) throw new ValidationError("The image couldn't be read. Try saving it again as a PNG");
   const key = emailLogoKey(siteId, IMAGE_EXT[type]);
   await storage.put(key, body, type);
   // The old file stays: emails already delivered point at it and must not show a broken image.
-  await db.update(sites).set({ emailLogoKey: key }).where(eq(sites.id, siteId));
+  await db
+    .update(sites)
+    .set({ emailLogoKey: key, emailLogoWidth: size.width, emailLogoHeight: size.height })
+    .where(eq(sites.id, siteId));
 }
 
 /** Later emails go without a logo; the file stays for emails already delivered. */
 export async function removeEmailLogo(siteId: string): Promise<void> {
-  await db.update(sites).set({ emailLogoKey: null }).where(eq(sites.id, siteId));
+  await db.update(sites).set({ emailLogoKey: null, emailLogoWidth: null, emailLogoHeight: null }).where(eq(sites.id, siteId));
 }
 
 const POSTAL_MAX = 300;
