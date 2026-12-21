@@ -96,6 +96,17 @@ describe("extractPage", () => {
     });
   });
 
+  it("does not take a lone short note in the description tab for the description", () => {
+    const tab = `<div id="tab-description"><h2>Description</h2><p>Not available for shipping to Cyprus</p></div>`;
+    const page = (body: string) =>
+      extractPage(`<html><body><h1 class="product_title">Trio</h1>${body}${tab}</body></html>`, "https://s.test/product/trio").product?.description;
+    expect(page("<p>The set includes:<br>•1 SHAMPOO 250ML<br>•1 CONDITIONER 250ML</p>")).toBe("The set includes: 1 SHAMPOO 250ML, 1 CONDITIONER 250ML");
+    expect(page("<p>Everything you need for healthy, radiant hair in one premium set. Perfect as a gift or a treat.</p>")).toBe(
+      "Everything you need for healthy, radiant hair in one premium set. Perfect as a gift or a treat.",
+    );
+    expect(page("")).toBeNull();
+  });
+
   it("joins a description tab that is only a list of what a kit holds", () => {
     const page = extractPage(
       `<html><body><h1 class="product_title">Rescue kit</h1><p class="price"><span class="amount">19.00&euro;</span></p>

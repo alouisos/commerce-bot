@@ -114,13 +114,14 @@ function described(text: string): string | null {
   return `${lines[at]} ${items.join(", ")}`;
 }
 
-/** The same from text the page marks as the product's description: there a bare list of short lines counts too. */
-function describedHere(text: string): string | null {
+/** Text the page marks as the product's description, when it is only a list of short lines (what a kit holds). */
+function listed(text: string): string | null {
   const lines = text
     .split("\n")
     .map((l) => l.trim().replace(ITEM, ""))
     .filter(Boolean);
-  return described(text) ?? (lines.length ? lines.join(", ") : null);
+  // One short line is a note (where it ships, a warning), not a description.
+  return lines.length >= 2 ? lines.join(", ") : null;
 }
 
 function textOf(node: ReturnType<cheerio.CheerioAPI>): string {
@@ -169,13 +170,14 @@ export function extractPage(html: string, url: string): ExtractedPage {
   const text = textOf(root);
 
   if (product && !product.description) {
-    // From where the page describes the product when it marks that, else from the page without the parts
-    // that are about the product but do not say what it is.
+    // A paragraph where the page marks its description; else a paragraph or a set's list anywhere but the
+    // parts that are about the product without saying what it is; else a marked list of what it holds.
     const rest = root.clone();
     rest.find(NOT_DESCRIPTION).remove();
     const marked = rest.find(DESCRIPTION).first();
     marked.find("h1, h2, h3, h4, h5, h6").remove();
-    product = { ...product, description: (marked.length ? describedHere(textOf(marked)) : null) ?? described(textOf(rest)) };
+    const here = marked.length ? textOf(marked) : "";
+    product = { ...product, description: described(here) ?? described(textOf(rest)) ?? listed(here) };
   }
   return { url, title: docTitle || headings[0] || "", language, headings, text, product };
 }
