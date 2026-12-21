@@ -89,9 +89,47 @@ function productFromMarkup($: cheerio.CheerioAPI): ExtractedPage["product"] {
   return { name, price: block.length ? shownPrice($, block) : null, currency: null, description: null };
 }
 
-/** One or two sentences on what a product page sells, from its text: the first real paragraph. */
-function firstParagraph(text: string): string | null {
-  return text.split("\n").find((line) => line.length >= 80 && /[.!;·]/.test(line)) ?? null;
+/** Where a shop page describes its product (WooCommerce's short description and description tab). */
+const DESCRIPTION = ".woocommerce-product-details__short-description, #tab-description, .woocommerce-Tabs-panel--description";
+/** Text on a product page that is about the product but does not say what it is: what customers wrote, its rating, its price. */
+const NOT_DESCRIPTION = "#reviews, .woocommerce-Reviews, #comments, .woocommerce-product-rating, .star-rating, .price, .related, .upsells";
+
+const ITEM = /^[•·▪◦*–-]\s*(?=\S)/;
+
+/**
+ * One or two sentences on what a product page sells, from text: the first real paragraph, or, for a page
+ * that only lists what a set holds, that list with its lead-in.
+ */
+function described(text: string): string | null {
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const paragraph = lines.find((line) => line.length >= 80 && /[.!;·]/.test(line));
+  if (paragraph) return paragraph;
+  const at = lines.findIndex((line, i) => line.endsWith(":") && ITEM.test(lines[i + 1] ?? ""));
+  if (at === -1) return null;
+  const items: string[] = [];
+  for (let i = at + 1; i < lines.length && ITEM.test(lines[i]); i++) items.push(lines[i].replace(ITEM, ""));
+  return `${lines[at]} ${items.join(", ")}`;
+}
+
+/** The same from text the page marks as the product's description: there a bare list of short lines counts too. */
+function describedHere(text: string): string | null {
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim().replace(ITEM, ""))
+    .filter(Boolean);
+  return described(text) ?? (lines.length ? lines.join(", ") : null);
+}
+
+function textOf(node: ReturnType<cheerio.CheerioAPI>): string {
+  return node
+    .text()
+    .replace(/[ \t\f\v\u00a0]+/g, " ")
+    .replace(/ ?\n ?/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 export function extractPage(html: string, url: string): ExtractedPage {
@@ -128,13 +166,16 @@ export function extractPage(html: string, url: string): ExtractedPage {
   root.find(BLOCKS).each((_, el) => {
     $(el).append("\n");
   });
-  const text = root
-    .text()
-    .replace(/[ \t\f\v ]+/g, " ")
-    .replace(/ ?\n ?/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const text = textOf(root);
 
-  if (product && !product.description) product = { ...product, description: firstParagraph(text) };
+  if (product && !product.description) {
+    // From where the page describes the product when it marks that, else from the page without the parts
+    // that are about the product but do not say what it is.
+    const rest = root.clone();
+    rest.find(NOT_DESCRIPTION).remove();
+    const marked = rest.find(DESCRIPTION).first();
+    marked.find("h1, h2, h3, h4, h5, h6").remove();
+    product = { ...product, description: (marked.length ? describedHere(textOf(marked)) : null) ?? described(textOf(rest)) };
+  }
   return { url, title: docTitle || headings[0] || "", language, headings, text, product };
 }
