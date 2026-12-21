@@ -45,21 +45,47 @@ export function rankHits<R extends Omit<KnowledgeHit, "score"> & { score: number
 }
 
 /**
+ * Several ranked lists as one: each list in turn gives its best source not taken yet, at most k in all.
+ * Unlike a single sort by score this keeps every query represented, so a list whose scores run a little lower
+ * (a query with more words), or that starts with the same sources as another, is not crowded out.
+ */
+export function interleaveHits(lists: KnowledgeHit[][], k: number): KnowledgeHit[] {
+  const seen = new Set<string>();
+  const hits: KnowledgeHit[] = [];
+  const next = lists.map(() => 0);
+  let added = true;
+  while (added && hits.length < k) {
+    added = false;
+    for (let l = 0; l < lists.length && hits.length < k; l++) {
+      const list = lists[l];
+      while (next[l] < list.length && seen.has(list[next[l]].sourceId)) next[l]++;
+      const h = list[next[l]];
+      if (!h) continue;
+      seen.add(h.sourceId);
+      hits.push(h);
+      added = true;
+    }
+  }
+  return hits;
+}
+
+/**
  * Top-k ready, non-excluded sources of a site by cosine similarity; chunks of one source collapse to the best.
  * With a source weight other than 0 a bigger pool is read, so the favoured side can move up from below the cut.
+ * Several queries are embedded in one request and searched separately; their results are interleaved.
  */
 export async function searchKnowledge(
   siteId: string,
-  query: string,
+  query: string | string[],
   k = 6,
   executor: Executor = db,
   opts: { weight?: SourceWeight } = {},
 ): Promise<KnowledgeHit[]> {
   const weight = opts.weight ?? 0;
   const pool = weight === 0 ? k * 4 : k * 8;
-  const [qv] = await getEmbedder().embed([query], "query");
-  const distance = cosineDistance(kbChunks.embedding, qv);
-  const rows = await executor.transaction(async (tx) => {
+  const queries = typeof query === "string" ? [query] : query;
+  const vectors = await getEmbedder().embed(queries, "query");
+  const lists = await executor.transaction(async (tx) => {
     // Most sites are small: rank all of their chunks exactly. `+ 0` keeps the planner off the shared
     // HNSW index, which (being approximate and shared by every site) can return nothing for a small site
     // next to a big one. Only big sites use the index, with iterative scan.
@@ -74,28 +100,34 @@ export async function searchKnowledge(
       sql`SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true), set_config('hnsw.ef_search', '100', true),
         set_config('hnsw.scan_mem_multiplier', '8', true)`,
     );
-    return tx
-      .select({
-        sourceId: kbSources.id,
-        kind: kbSources.kind,
-        title: kbSources.title,
-        caption: kbSources.caption,
-        url: kbSources.url,
-        content: kbChunks.content,
-        score: sql<number>`1 - (${distance})`,
-      })
-      .from(kbChunks)
-      .innerJoin(kbSources, eq(kbChunks.sourceId, kbSources.id))
-      .where(
-        and(
-          eq(kbChunks.siteId, siteId),
-          eq(kbSources.siteId, siteId),
-          eq(kbSources.status, "ready"),
-          eq(kbSources.excluded, false),
-        ),
-      )
-      .orderBy(exact ? sql`(${distance}) + 0` : distance)
-      .limit(pool);
+    const out: KnowledgeHit[][] = [];
+    for (const qv of vectors) {
+      const distance = cosineDistance(kbChunks.embedding, qv);
+      const rows = await tx
+        .select({
+          sourceId: kbSources.id,
+          kind: kbSources.kind,
+          title: kbSources.title,
+          caption: kbSources.caption,
+          url: kbSources.url,
+          content: kbChunks.content,
+          score: sql<number>`1 - (${distance})`,
+        })
+        .from(kbChunks)
+        .innerJoin(kbSources, eq(kbChunks.sourceId, kbSources.id))
+        .where(
+          and(
+            eq(kbChunks.siteId, siteId),
+            eq(kbSources.siteId, siteId),
+            eq(kbSources.status, "ready"),
+            eq(kbSources.excluded, false),
+          ),
+        )
+        .orderBy(exact ? sql`(${distance}) + 0` : distance)
+        .limit(pool);
+      out.push(rankHits(rows, k, weight));
+    }
+    return out;
   });
-  return rankHits(rows, k, weight);
+  return lists.length === 1 ? lists[0] : interleaveHits(lists, k);
 }

@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { kbChunks } from "@/db/schema";
 import { replaceChunks } from "@/lib/kb/store";
+import { searchQueries } from "@/lib/chat/answer";
 import { searchKnowledge } from "@/lib/kb/search";
 import { resetDb } from "../helpers/db";
 import { makeAccount, makeSite, makeSource } from "../helpers/factories";
@@ -59,5 +60,28 @@ describe("knowledge search", () => {
     expect(await db.select().from(kbChunks).where(eq(kbChunks.sourceId, srcA.id))).toHaveLength(2);
     expect(await replaceChunks({ sourceId: srcA.id, siteId: a.id, texts: [] })).toBe(0);
     expect(await db.select().from(kbChunks).where(eq(kbChunks.sourceId, srcA.id))).toHaveLength(0);
+  });
+  it("finds what the conversation is about for a follow-up, not only what its words match", async () => {
+    const acc = await makeAccount();
+    const s = await makeSite(acc.id);
+    const add = async (title: string, text: string) => {
+      const src = await makeSource(s.id, { title });
+      await replaceChunks({ sourceId: src.id, siteId: s.id, texts: [text] });
+    };
+    await add("Colour Shampoo", "Colour shampoo for coloured hair: keeps coloured hair bright.");
+    await add("Colour Mask", "Mask for coloured hair, protects colour.");
+    await add("Smooth Shampoo", "Smoothing shampoo for frizzy hair, tames frizz.");
+    const history = [
+      { role: "user" as const, content: "Which shampoo is best for frizzy hair?" },
+      { role: "assistant" as const, content: "Is your hair colour-treated?" },
+    ];
+    const titles = (hits: { title: string }[]) => hits.map((h) => h.title);
+
+    // On its own the follow-up finds colour care first, the opposite of what the visitor said.
+    const alone = await searchKnowledge(s.id, "I don't have coloured hair", 2);
+    expect(titles(alone).sort()).toEqual(["Colour Mask", "Colour Shampoo"]);
+    // With the conversation, the frizz shampoo they were asking about is found too.
+    const both = await searchKnowledge(s.id, searchQueries("I don't have coloured hair", "", history), 2);
+    expect(titles(both)).toContain("Smooth Shampoo");
   });
 });

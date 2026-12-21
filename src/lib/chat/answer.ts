@@ -15,6 +15,29 @@ import { toSourceWeight, type SourceWeight } from "./sources";
 import { toAnswerStyle, type AnswerStyle } from "./style";
 
 export const SEARCH_K = 6;
+/** Knowledge entries for a reply later in a conversation, read by two queries: room for both. */
+export const SEARCH_K_IN_CONVERSATION = 8;
+/** Earlier visitor messages that go into the conversation query, and at most this many characters of them. */
+export const SEARCH_CONTEXT_MESSAGES = 2;
+export const SEARCH_CONTEXT_MAX_CHARS = 600;
+
+/**
+ * What to search the knowledge for. The latest message alone (with the page title) finds what a standalone
+ * question is about. A follow-up ("I don't have coloured hair", "and for dry hair?") says little on its own,
+ * and a search for it finds the very thing it rules out, so later in a conversation a second query adds the
+ * visitor's previous messages: it finds what they were asking about in the first place.
+ */
+export function searchQueries(message: string, pageTitle: string, history: ModelRequest["history"]): string[] {
+  const latest = `${message} ${pageTitle}`.trim();
+  const earlier = history
+    .filter((m) => m.role === "user")
+    .slice(-SEARCH_CONTEXT_MESSAGES)
+    .map((m) => m.content.trim())
+    .filter(Boolean)
+    .join("\n");
+  if (!earlier) return [latest];
+  return [latest, `${earlier.slice(-SEARCH_CONTEXT_MAX_CHARS)}\n${latest}`];
+}
 
 export type AnswerSite = Pick<
   Site,
@@ -61,7 +84,9 @@ export async function generateAnswer(
   onDelta: (text: string) => void = () => {},
 ): Promise<Answer> {
   const weight = req.sourceWeight ?? toSourceWeight(site.sourceWeight);
-  const hits = await searchKnowledge(site.id, `${req.message} ${req.page.title}`, SEARCH_K, undefined, { weight });
+  const queries = searchQueries(req.message, req.page.title, req.history);
+  const k = queries.length > 1 ? SEARCH_K_IN_CONVERSATION : SEARCH_K;
+  const hits = await searchKnowledge(site.id, queries, k, undefined, { weight });
   const imageHits = imageEntries(hits);
   const reply = streamModelReply({
     system: buildSystemPrompt({ ...site, sourceWeight: weight, answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle) }),

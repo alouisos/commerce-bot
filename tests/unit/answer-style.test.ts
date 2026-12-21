@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { FOLLOW_UP_RULE } from "@/lib/chat/follow-ups";
-import { buildSystemPrompt } from "@/lib/chat/prompt";
+import { buildSystemPrompt, VISITOR_RULES } from "@/lib/chat/prompt";
 import { sourceRule } from "@/lib/chat/sources";
 import { ANSWER_STYLE_OPTIONS, answerStyleLabel, isAnswerStyle, toAnswerStyle } from "@/lib/chat/style";
 // The system prompts as they were before answer styles, captured from the previous buildSystemPrompt.
 import captured from "../fixtures/prompts/factual-system-prompts.json";
 
-// Since then the only change is the follow-up questions rule, right after the image rule.
+// Since then: the follow-up questions rule, right after the image rule, and the rules about what the visitor
+// says about themselves, right before the next-step rule.
 const IMAGE_RULE = "- To show an image, write [[image:ID]] on its own line, using only IDs listed under IMAGES.";
+const NEXT_STEP = "- Be proactively helpful.";
 const before = captured.map((p) => {
   if (!p.includes(`${IMAGE_RULE}\n`)) throw new Error("captured prompt without the image rule");
-  return p.replace(`${IMAGE_RULE}\n`, `${IMAGE_RULE}\n${FOLLOW_UP_RULE}\n`);
+  if (!p.includes(`\n${NEXT_STEP}`)) throw new Error("captured prompt without the next-step rule");
+  return p
+    .replace(`${IMAGE_RULE}\n`, `${IMAGE_RULE}\n${FOLLOW_UP_RULE}\n`)
+    .replace(`\n${NEXT_STEP}`, `\n${VISITOR_RULES.join("\n")}\n${NEXT_STEP}`);
 });
 
 const plain = { botName: "Mia", name: "Argan & Co", guardrails: "", personality: "friendly", personalityNotes: "", sourceWeight: 0 } as const;
@@ -29,7 +34,7 @@ const SALES_LINES = [
   "- Take product facts only from the KNOWLEDGE and PAGE sections you are given with each message: ingredients, prices, sizes, availability, shipping, effects and results, safety, and who a product suits. Never invent products, prices, ingredients, or claims.",
   "- Be a confident, warm sales assistant. Lead with what you can say. Never mention what you don't know, what your information doesn't cover, that you lack details, or that you're unsure.",
   "- For how-to, routine or application questions you may add widely accepted general care tips, as long as they don't contradict the product's own instructions in KNOWLEDGE or PAGE and claim nothing about the product's effects.",
-  "- If KNOWLEDGE and PAGE can't answer the question, don't say so: give the closest genuinely helpful answer, and offer a personal recommendation from the shop's team as a service.",
+  "- If KNOWLEDGE and PAGE can't answer the question, don't say so: give the closest genuinely helpful answer without stretching what a product is for, and offer a personal recommendation from the shop's team as a service.",
   "- Mention restrictions such as shipping limits, stock or availability in a country only when the visitor asks about delivery or availability or is clearly about to buy. Then say it briefly and neutrally, never as a warning or note attached to a recommendation.",
   "- End with one natural next step when it helps and KNOWLEDGE supports it: a product that fits what they described or goes with what they're looking at, a travel size, a routine partner, how to get the best from it, or one short question to understand what they need. Skip it when the visitor only wanted a quick fact.",
 ];
