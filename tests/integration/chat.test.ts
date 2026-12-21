@@ -166,6 +166,18 @@ describe("POST /api/widget/chat", () => {
     expect(model.calls[0].system).not.toContain("disagree");
   });
 
+  it("saves with the reply which passages the assistant was given", async () => {
+    const { site } = await setup();
+    const note = await makeSource(site.id, { kind: "text", title: "Dry hair note" });
+    await replaceChunks({ sourceId: note.id, siteId: site.id, texts: ["Argan oil is good for dry hair"] });
+    await send(site.publicKey);
+    const [conv] = await db.select().from(conversations).where(eq(conversations.siteId, site.id));
+    const saved = await messagesOf(conv.id);
+    expect(saved[0].sources).toBeNull();
+    expect(saved[1].sources).toEqual([{ sourceId: note.id, kind: "text", title: "Dry hair note", url: null, score: expect.any(Number) }]);
+    expect(model.calls[0].context).toContain("Argan oil is good for dry hair");
+  });
+
   it("follows the site's answer sources: the rule in the system prompt, labelled knowledge", async () => {
     const account = await makeAccount({ plan: "starter" });
     const site = await makeSite(account.id, { sourceWeight: 2 });

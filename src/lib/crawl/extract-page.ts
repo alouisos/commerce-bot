@@ -71,6 +71,29 @@ function productFrom(nodes: Record<string, unknown>[]): ExtractedPage["product"]
   return { name, price, currency, description: str(p.description) };
 }
 
+/** The first amount in a price block; a sale shows the old price struck out and the new one in <ins>. */
+function shownPrice($: cheerio.CheerioAPI, block: ReturnType<cheerio.CheerioAPI>): string | null {
+  const sale = block.find("ins").first();
+  const amount = (sale.length ? sale : block).find(".woocommerce-Price-amount, .amount").first();
+  return str(clean((amount.length ? amount : block).text()));
+}
+
+/**
+ * A product page without product JSON-LD: WooCommerce's own markup (the product title heading and its
+ * price block). Read before the page's chrome is stripped; the cart total in a header is not a price block.
+ */
+function productFromMarkup($: cheerio.CheerioAPI): ExtractedPage["product"] {
+  const name = str(clean($("h1.product_title").first().text()));
+  if (!name) return null;
+  const block = $("p.price, .summary .price").first();
+  return { name, price: block.length ? shownPrice($, block) : null, currency: null, description: null };
+}
+
+/** One or two sentences on what a product page sells, from its text: the first real paragraph. */
+function firstParagraph(text: string): string | null {
+  return text.split("\n").find((line) => line.length >= 80 && /[.!;·]/.test(line)) ?? null;
+}
+
 export function extractPage(html: string, url: string): ExtractedPage {
   const $ = cheerio.load(html);
 
@@ -82,7 +105,7 @@ export function extractPage(html: string, url: string): ExtractedPage {
       // ignore malformed JSON-LD
     }
   });
-  const product = productFrom(nodes);
+  let product = productFrom(nodes) ?? productFromMarkup($);
 
   const lang = $("html").attr("lang")?.trim().split(/[-_]/)[0]?.toLowerCase();
   const language = lang || null;
@@ -112,5 +135,6 @@ export function extractPage(html: string, url: string): ExtractedPage {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
+  if (product && !product.description) product = { ...product, description: firstParagraph(text) };
   return { url, title: docTitle || headings[0] || "", language, headings, text, product };
 }

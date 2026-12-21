@@ -60,6 +60,22 @@ describe("crawlSite", () => {
     expect(product?.content).toContain("Page: Argan Leave-In\nURL: https://shop.test/product/argan\n");
   });
 
+  it("stores what the page says it sells and its language, for the product list", async () => {
+    const site = await setup();
+    await crawlSite(site.id, fakeFetcher(shopFiles()), opts);
+    const product = (await pages(site.id)).find((p) => p.url === "https://shop.test/product/argan");
+    expect(product?.productName).toBe("Argan Leave-In");
+    expect(product?.productPrice).toContain("24.90");
+  });
+
+  it("cuts a page again when its stored hash was cleared (scripts/reindex.mts)", async () => {
+    const site = await setup();
+    await crawlSite(site.id, fakeFetcher(shopFiles()), opts);
+    await db.update(kbSources).set({ contentHash: null }).where(eq(kbSources.url, "https://shop.test/product/argan"));
+    const r = await crawlSite(site.id, fakeFetcher(shopFiles()), opts);
+    expect(r).toMatchObject({ pages: 4, changed: 1, removed: 0 });
+  });
+
   it("second crawl with nothing changed re-chunks nothing", async () => {
     const site = await setup();
     await crawlSite(site.id, fakeFetcher(shopFiles()), opts);

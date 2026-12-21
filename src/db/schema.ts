@@ -201,6 +201,12 @@ export const kbSources = pgTable(
       .default("pending"),
     error: text("error"),
     excluded: boolean("excluded").notNull().default(false),
+    /** Crawled pages: the page's language (its html lang), so a visitor gets pages of the site version they are on. */
+    language: text("language"),
+    /** Crawled product pages: what the page sells, for the product list the chat always has (src/lib/kb/catalogue.ts). */
+    productName: text("product_name"),
+    productPrice: text("product_price"),
+    productSummary: text("product_summary"),
     createdAt: createdAt(),
   },
   (t) => [
@@ -231,6 +237,16 @@ export const kbChunks = pgTable(
     index("kb_chunks_source_idx").on(t.sourceId),
   ],
 );
+
+/** One knowledge passage a reply was given: enough to see, later, where an answer came from. */
+export type MessageSource = {
+  sourceId: string;
+  kind: "document" | "image" | "text" | "page";
+  title: string;
+  url: string | null;
+  /** How well the passage matched, 0 to 1. */
+  score: number;
+};
 
 export const conversations = pgTable(
   "conversations",
@@ -314,6 +330,8 @@ export const messages = pgTable(
     imageIds: uuid("image_ids").array().notNull().default(sql`'{}'::uuid[]`),
     /** Bot replies: the questions offered as buttons under the reply. */
     followUps: text("follow_ups").array().notNull().default(sql`'{}'::text[]`),
+    /** Bot replies: the knowledge passages the model was given, best first. Null on replies from before this was kept. */
+    sources: jsonb("sources").$type<MessageSource[]>(),
     kind: text("kind", { enum: ["chat", "fallback"] })
       .notNull()
       .default("chat"),

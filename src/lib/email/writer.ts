@@ -5,7 +5,7 @@ import { conversations, messages, type Account, type Contact, type Site } from "
 import { getAnthropic } from "@/lib/ai/anthropic";
 import { meteredModel, type TokenUsage } from "@/lib/ai/pricing";
 import { env } from "@/lib/env";
-import { searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
+import { READ_K, READ_KNOWLEDGE, searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
 import { aiBlocked, getQuota, recordModelUsage } from "@/lib/usage/meter";
 import type { VisitSummary } from "@/shared/widget-protocol";
 
@@ -41,7 +41,6 @@ export const SUBJECT_MAX = 120;
 export const BODY_MAX = 6000;
 const TRANSCRIPT_MAX = 6000;
 const MAX_LINKS = 10;
-const SEARCH_K = 6;
 
 export type CallModel = (system: string, input: string) => Promise<{ content: unknown; model: string; usage: TokenUsage }>;
 
@@ -206,7 +205,7 @@ export async function writeEmail(
     .map((m) => m.content)
     .join("\n")
     .slice(0, 2000);
-  const hits = query ? await searchKnowledge(site.id, query, SEARCH_K) : [];
+  const hits = query ? await searchKnowledge(site.id, query, READ_K, undefined, { ...READ_KNOWLEDGE, language: contact.language }) : [];
   const images = hits.filter((h) => h.kind === "image").map((h) => ({ id: h.sourceId, caption: h.caption ?? h.title }));
 
   const prompt = [

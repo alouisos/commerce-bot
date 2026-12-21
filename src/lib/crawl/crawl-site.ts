@@ -30,6 +30,17 @@ function productLine(p: NonNullable<ExtractedPage["product"]>): string {
   return `Product: ${p.name}${price ? ` — ${price}` : ""}`;
 }
 
+const SUMMARY_MAX = 160;
+
+/** What the crawl keeps about a page besides its text: its language, and what it sells if it is a product page. */
+export function pageFacts(page: ExtractedPage): Pick<typeof kbSources.$inferInsert, "language" | "productName" | "productPrice" | "productSummary"> {
+  const p = page.product;
+  const price = p ? [p.price, p.currency].filter(Boolean).join(" ") : "";
+  let summary = p?.description?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() ?? "";
+  if (summary.length > SUMMARY_MAX) summary = `${summary.slice(0, SUMMARY_MAX).replace(/\s+\S*$/, "")}…`;
+  return { language: page.language, productName: p?.name ?? null, productPrice: price || null, productSummary: summary || null };
+}
+
 function chunkTexts(page: ExtractedPage, title: string): string[] {
   const header =
     `Page: ${title}\nURL: ${page.url}\n` + (page.product ? `${productLine(page.product)}\n` : "");
@@ -78,16 +89,23 @@ export async function crawlSite(siteId: string, fetcher?: Fetcher, opts: CrawlOp
         .where(and(eq(kbSources.siteId, siteId), eq(kbSources.kind, "page"), eq(kbSources.url, final)));
       keep.add(final);
       result.pages++;
-      if (existing && existing.contentHash === hash && existing.status === "ready") return;
+      const facts = pageFacts(page);
+      if (existing && existing.contentHash === hash && existing.status === "ready") {
+        // The text is unchanged, but the facts may be new to us (a crawl from before they were kept).
+        if ((Object.keys(facts) as (keyof typeof facts)[]).some((key) => existing[key] !== facts[key])) {
+          await db.update(kbSources).set(facts).where(eq(kbSources.id, existing.id));
+        }
+        return;
+      }
 
       let sourceId = existing?.id;
       try {
         if (existing) {
-          await db.update(kbSources).set({ title, status: "processing", error: null }).where(eq(kbSources.id, existing.id));
+          await db.update(kbSources).set({ title, ...facts, status: "processing", error: null }).where(eq(kbSources.id, existing.id));
         } else {
           const [row] = await db
             .insert(kbSources)
-            .values({ siteId, kind: "page", title, url: final, bytes: 0, status: "processing" })
+            .values({ siteId, kind: "page", title, url: final, bytes: 0, ...facts, status: "processing" })
             .returning({ id: kbSources.id });
           sourceId = row.id;
         }

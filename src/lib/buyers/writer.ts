@@ -1,7 +1,7 @@
 // Writing one buyer email: what they bought, what the shop's own pages say about it, and the clean-up.
 import type { Account, Buyer, BuyerOrder, Site } from "@/db/schema";
 import { BODY_MAX, cleanSubject, defaultCallModel, filterLinks, type CallModel } from "@/lib/email/writer";
-import { searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
+import { READ_K, READ_KNOWLEDGE, searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
 import { redactEmails } from "@/lib/privacy/redact";
 import { ownerAiBlocked, recordModelUsage } from "@/lib/usage/meter";
 
@@ -29,7 +29,6 @@ function buyerEmailSystem(site: Pick<Site, "name" | "guardrails">, step: 1 | 2):
   return own ? `${base}\n\nThe shop's own rules, which you must follow:\n${own}` : base;
 }
 
-const SEARCH_K = 8;
 const oneLine = (v: string, n: number) => v.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
 const MD_LINK = /\[([^\]\n]{1,300})\]\(([^)\s]{1,2000})\)/g;
@@ -68,7 +67,9 @@ export async function writeBuyerEmail(
   const items = order.items.map((i) => ({ name: oneLine(i.name, 200), url: i.url }));
   const names = items.map((i) => i.name).filter(Boolean).join(", ");
   const query = (step === 1 ? `How to use ${names}` : names).slice(0, 2000);
-  const hits = names ? (await searchKnowledge(site.id, query, SEARCH_K)).filter((h) => h.kind !== "image") : [];
+  const hits = names
+    ? (await searchKnowledge(site.id, query, READ_K, undefined, { ...READ_KNOWLEDGE, language: site.defaultLanguage })).filter((h) => h.kind !== "image")
+    : [];
   const given = new Set<string>([
     ...items.flatMap((i) => (i.url ? [i.url] : [])),
     ...hits.flatMap((h) => (h.kind === "page" && h.url ? [h.url] : [])),

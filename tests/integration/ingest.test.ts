@@ -52,7 +52,9 @@ describe("ingestSource", () => {
     const src = await addText(site.id, { title: "FAQ", text: "Shipping takes three days." });
     await ingestSource(src.id);
     expect((await reload(src.id)).status).toBe("ready");
-    expect(await db.select().from(kbChunks).where(eq(kbChunks.sourceId, src.id))).toHaveLength(1);
+    const chunks = await db.select().from(kbChunks).where(eq(kbChunks.sourceId, src.id));
+    // Each passage names the document it is from.
+    expect(chunks.map((c) => c.content)).toEqual(["From: FAQ\nShipping takes three days."]);
   });
 
   it("ingests an image: keeps the admin caption, one chunk, one usage event", async () => {

@@ -13,6 +13,12 @@ const GENERIC_ERROR = "Processing failed. Please try again or upload a different
 
 class UserFacingError extends Error {}
 
+/** Each passage of a document says which document it is from: a passage from its middle no longer shows that. */
+export function labelled(title: string, chunks: string[]): string[] {
+  const label = title.trim();
+  return label ? chunks.map((c) => `From: ${label}\n${c}`) : chunks;
+}
+
 export async function ingestSource(sourceId: string): Promise<void> {
   const [source] = await db.select().from(kbSources).where(eq(kbSources.id, sourceId));
   if (!source) return;
@@ -56,7 +62,7 @@ export async function ingestSource(sourceId: string): Promise<void> {
     const text = await extractText(obj.body, mimeType);
     const chunks = chunkText(text);
     if (chunks.length === 0) throw new UserFacingError("No readable text found in this file");
-    await replaceChunks({ sourceId, siteId: source.siteId, texts: chunks });
+    await replaceChunks({ sourceId, siteId: source.siteId, texts: labelled(source.title, chunks) });
     await db.update(kbSources).set({ status: "ready", error: null }).where(eq(kbSources.id, sourceId));
   } catch (err) {
     let message = GENERIC_ERROR;

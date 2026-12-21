@@ -203,6 +203,7 @@ export async function testChat(
     return { error: TEST_CHAT_ERRORS.failed };
   }
   await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", model: answer.model, usage: answer.usage, now });
+  if (answer.searchUsage) await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", ...answer.searchUsage, now });
 
   // What each source put in front of the model: its KNOWLEDGE text (the hit's content, exactly as passed),
   // and for an image the caption listed under IMAGES. The same hits and helpers built the model's context.

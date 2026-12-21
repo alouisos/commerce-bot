@@ -1,7 +1,7 @@
 import { and, count, desc, eq, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { contacts, conversations, messages, promptImpressions, type Conversation } from "@/db/schema";
+import { contacts, conversations, messages, promptImpressions, type Conversation, type MessageSource } from "@/db/schema";
 import { copyFor } from "@/lib/copy/defaults";
 import { restartAfterClick } from "@/lib/email/schedule";
 import { MAX_VISITOR_MESSAGES_PER_CONVERSATION, planStatus } from "@/lib/plans";
@@ -156,7 +156,14 @@ async function countVisitorMessages(conversationId: string): Promise<number> {
 
 async function addMessage(
   conversationId: string,
-  values: { role: "visitor" | "bot"; content: string; kind?: "chat" | "fallback"; imageIds?: string[]; followUps?: string[] },
+  values: {
+    role: "visitor" | "bot";
+    content: string;
+    kind?: "chat" | "fallback";
+    imageIds?: string[];
+    followUps?: string[];
+    sources?: MessageSource[];
+  },
 ): Promise<string> {
   const [row] = await db
     .insert(messages)
@@ -239,11 +246,13 @@ async function runModelReply(
     content: answer.text,
     imageIds: answer.imageIds,
     followUps: answer.followUps,
+    sources: answer.hits.map((h) => ({ sourceId: h.sourceId, kind: h.kind, title: h.title, url: h.url, score: h.score })),
   });
   sse.send({ type: "done", messageId, images: answer.images, followUps: answer.followUps });
   // The stream closes (in the caller's finally) only after usage is recorded, so a reader that waits for
   // the end of the body knows the whole turn is persisted; the widget can act on `done` right away.
   await recordModelUsage({ accountId: site.accountId, siteId: site.id, kind: "chat", model: answer.model, usage: answer.usage });
+  if (answer.searchUsage) await recordModelUsage({ accountId: site.accountId, siteId: site.id, kind: "chat", ...answer.searchUsage });
 }
 
 /** New conversations one IP may start per hour: generous for real visitors, slow for a quota-burning script. */

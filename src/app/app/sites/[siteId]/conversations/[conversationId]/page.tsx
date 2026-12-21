@@ -103,6 +103,33 @@ export default async function ConversationPage({
                 </time>
               </div>
               {m.role === "bot" ? <Markdown text={m.content} /> : <div className="whitespace-pre-wrap">{m.content}</div>}
+              {m.sources && m.sources.length > 0 && (
+                <details className="test-sources">
+                  <summary>What the assistant was given ({m.sources.length})</summary>
+                  <ol aria-label="Sources">
+                    {m.sources.map((s, j) => {
+                      const href = httpUrl(s.url);
+                      return (
+                        <li key={j}>
+                          <div className="test-source-row">
+                            <span className="badge">{s.kind === "page" ? "Website page" : "Knowledge base"}</span>
+                            {href ? (
+                              <a href={href} target="_blank" rel="noopener noreferrer">
+                                {s.title}
+                              </a>
+                            ) : (
+                              <span>{s.title}</span>
+                            )}
+                            <span className="test-score" title="How well this passage matched the question">
+                              {Math.round(s.score * 100)}%
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </details>
+              )}
             </li>
           ))}
         </ol>

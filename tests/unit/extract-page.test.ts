@@ -41,6 +41,25 @@ describe("extractPage", () => {
       <div id="CybotCookiebotDialog"><p>Allow all cookies?</p></div></body></html>`;
     expect(extractPage(policy, "https://s.test/cookie-policy").text).toBe("Cookie Policy\nWe set two cookies.");
   });
+  it("reads a WooCommerce product page that has no product JSON-LD: name, shown price and first paragraph", () => {
+    const page = `<html lang="el"><body class="single-product">
+      <header><a class="cart"><span class="woocommerce-Price-amount amount"><bdi>0.00<span>&euro;</span></bdi></span></a></header>
+      <h1 class="product_title entry-title">Leave-In Spray</h1>
+      <p class="price"><del><span class="woocommerce-Price-amount amount"><bdi>49.00<span>&euro;</span></bdi></span></del>
+        <ins><span class="woocommerce-Price-amount amount"><bdi>43.00<span>&euro;</span></bdi></span></ins></p>
+      <div><a>How it works</a></div>
+      <div>This serum gives complete care, protecting your hair from daily stress and from the heat of styling tools.</div>
+    </body></html>`;
+    const p = extractPage(page, "https://s.test/product/leave-in");
+    expect(p.language).toBe("el");
+    expect(p.product).toEqual({
+      name: "Leave-In Spray",
+      price: "43.00€",
+      currency: null,
+      description: "This serum gives complete care, protecting your hair from daily stress and from the heat of styling tools.",
+    });
+    expect(extractPage("<html><body><h1>About us</h1><p>We sell things.</p></body></html>", "https://s.test/about").product).toBeNull();
+  });
   it("falls back to body and then returns empty text for empty pages", () => {
     expect(extractPage("<html><body><p>Hello there</p></body></html>", "https://s.test/").text).toBe("Hello there");
     expect(extractPage("<html><body><script>x()</script></body></html>", "https://s.test/").text).toBe("");

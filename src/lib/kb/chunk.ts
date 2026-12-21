@@ -45,6 +45,14 @@ function splitAtoms(text: string, s: number, e: number, max: number, level: 0 | 
 }
 
 /**
+ * A passage is about one screen of text: small enough to be about one thing, so the search can tell
+ * passages apart and the bot is sent what answers the question without the rest of a long page.
+ * Measured with scripts/eval-retrieval.mts against 3,200: more useful passages in a third fewer characters.
+ */
+export const CHUNK_MAX_CHARS = 1200;
+export const CHUNK_OVERLAP_CHARS = 150;
+
+/**
  * Splits text into chunks of at most `maxChars`. Splits on blank lines first,
  * then sentences, then words; a word is only split when it alone exceeds
  * `maxChars` (hard split, no overlap). Overlap between normal chunks starts
@@ -52,8 +60,8 @@ function splitAtoms(text: string, s: number, e: number, max: number, level: 0 | 
  * sentence/word boundary so no chunk starts mid-word.
  */
 export function chunkText(text: string, opts: ChunkOptions = {}): string[] {
-  const max = Math.max(1, opts.maxChars ?? 3200);
-  const overlap = Math.max(0, Math.min(opts.overlapChars ?? 200, max - 1));
+  const max = Math.max(1, opts.maxChars ?? CHUNK_MAX_CHARS);
+  const overlap = Math.max(0, Math.min(opts.overlapChars ?? CHUNK_OVERLAP_CHARS, max - 1));
 
   const atoms: Atom[] = [];
   for (const [a, b] of matches(text, /\S(?:[\s\S]*?\S)?(?=\s*\n\s*\n|\s*$)/g, 0, text.length)) {

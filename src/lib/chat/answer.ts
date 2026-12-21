@@ -4,20 +4,18 @@ import type { Site } from "@/db/schema";
 import { chosenModel } from "@/lib/ai/models";
 import type { TokenUsage } from "@/lib/ai/pricing";
 import { env } from "@/lib/env";
-import { searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
+import { productCatalogue } from "@/lib/kb/catalogue";
+import { READ_K, READ_KNOWLEDGE, searchKnowledge, type KnowledgeHit } from "@/lib/kb/search";
 import { appBaseUrl } from "@/lib/widget/config";
 import type { PageContext, WidgetImage } from "@/shared/widget-protocol";
 import { createFollowUpFilter, FOLLOW_UP_REMINDER, splitFollowUps } from "./follow-ups";
 import { createMarkerFilter, extractImageMarkers } from "./images";
 import { streamModelReply, type ModelRequest } from "./model";
 import { buildContext, buildSystemPrompt, type VisitContext } from "./prompt";
+import { rewriteQuery } from "./rewrite";
 import { toSourceWeight, type SourceWeight } from "./sources";
 import { toAnswerStyle, type AnswerStyle } from "./style";
 
-export const SEARCH_K = 6;
-/** A chat reply reads a little wider, and up to two passages of one of the owner's documents. */
-export const CHAT_SEARCH_K = 8;
-export const CHAT_PER_DOCUMENT = 2;
 
 const QUERY_EARLIER_MESSAGES = 2;
 const QUERY_EARLIER_CHARS = 300;
@@ -67,6 +65,8 @@ export type Answer = {
   hits: KnowledgeHit[];
   model: string;
   usage: TokenUsage;
+  /** The small model call that put the visitor's message as a search question, when one was made: metered too. */
+  searchUsage: { model: string; usage: TokenUsage } | null;
 };
 
 /** The images the model may show, as listed under IMAGES: each image hit with its caption (or title). */
@@ -85,10 +85,27 @@ export async function generateAnswer(
 ): Promise<Answer> {
   const weight = req.sourceWeight ?? toSourceWeight(site.sourceWeight);
   const query = searchQuery(req.message, req.history, req.page.title);
-  const hits = await searchKnowledge(site.id, query, CHAT_SEARCH_K, undefined, { weight, perDocument: CHAT_PER_DOCUMENT });
+  // Pages and products of the site version the visitor is on.
+  const language = req.page.lang;
+  // Mid-conversation the passages are judged against the message put as a standalone question; it is
+  // written while the search reads its candidates.
+  const rewrite = rewriteQuery(req.message, req.history);
+  const [hits, catalogue, rewritten] = await Promise.all([
+    searchKnowledge(site.id, query, READ_K, undefined, {
+      ...READ_KNOWLEDGE,
+      weight,
+      language,
+      rerankQuery: rewrite.then((r) => r?.query ?? null),
+    }),
+    productCatalogue(site.id, language),
+    rewrite,
+  ]);
   const imageHits = imageEntries(hits);
   const reply = streamModelReply({
-    system: buildSystemPrompt({ ...site, sourceWeight: weight, answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle) }),
+    system: buildSystemPrompt(
+      { ...site, sourceWeight: weight, answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle) },
+      catalogue,
+    ),
     history: req.history,
     message: req.message,
     context: `${buildContext(req.page, hits, imageHits, req.visit)}\n\n${FOLLOW_UP_REMINDER}`,
@@ -115,5 +132,14 @@ export async function generateAnswer(
     url: `${appBaseUrl()}/api/widget/image/${id}?key=${key}`,
     caption: captions.get(id) ?? "",
   }));
-  return { text, followUps, imageIds, images, hits, model: result.model, usage: result.usage };
+  return {
+    text,
+    followUps,
+    imageIds,
+    images,
+    hits,
+    model: result.model,
+    usage: result.usage,
+    searchUsage: rewritten && { model: rewritten.model, usage: rewritten.usage },
+  };
 }

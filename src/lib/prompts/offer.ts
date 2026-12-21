@@ -188,7 +188,8 @@ export async function offerPrompt(
       product: null,
       kind: input.page.kind,
     };
-    const hits = (await searchKnowledge(site.id, crawled.title, SEARCH_K)).filter((h) => h.url !== crawled.url);
+    // Related pages for a pairing: by likeness to this page, in its language, without near-copies of each other.
+    const hits = (await searchKnowledge(site.id, crawled.title, SEARCH_K, undefined, { dedupe: true, language })).filter((h) => h.url !== crawled.url);
     const prompt = [
       `Write in the language with ISO code ${language}.`,
       KIND_INSTRUCTIONS[kind],
