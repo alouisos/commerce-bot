@@ -62,6 +62,30 @@ describe("answer sources ranking", () => {
     expect(order(-2)).toEqual(["kb", "note", "web"]); // 0.50 + 0.15 > 0.62
   });
 
+  it("takes up to perDocument passages of an owner's document or note, and still one per page or image", () => {
+    const many = [
+      row("doc", "document", 0.9),
+      row("doc", "document", 0.8),
+      row("doc", "document", 0.7),
+      row("web", "page", 0.6),
+      row("web", "page", 0.5),
+      row("note", "text", 0.4),
+      row("note", "text", 0.3),
+      row("img", "image", 0.2),
+      row("img", "image", 0.1),
+    ];
+    expect(rankHits(many, 8, 0, 2).map((h) => [h.sourceId, h.score])).toEqual([
+      ["doc", 0.9],
+      ["doc", 0.8],
+      ["web", 0.6],
+      ["note", 0.4],
+      ["note", 0.3],
+      ["img", 0.2],
+    ]);
+    expect(rankHits(many, 3, 0, 2).map((h) => h.sourceId)).toEqual(["doc", "doc", "web"]);
+    expect(rankHits(many, 8, 0, 1).map((h) => h.sourceId)).toEqual(["doc", "web", "note", "img"]);
+  });
+
   it("keeps each hit's own similarity as its score", () => {
     expect(rankHits(rows, 3, 2).map((h) => h.score)).toEqual([0.62, 0.7, 0.5]);
   });

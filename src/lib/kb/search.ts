@@ -20,24 +20,32 @@ export const EXACT_SEARCH_MAX_CHUNKS = 20_000;
 /** Anything that can open a transaction: the db, or an outer transaction (tests). */
 type Executor = Pick<typeof db, "transaction">;
 
+/** The owner's own documents and notes: long ones hold several topics, so they may give more than one passage. */
+function isOwnDocument(kind: KnowledgeHit["kind"]): boolean {
+  return kind === "document" || kind === "text";
+}
+
 /**
- * Best chunk rows first, one per source, at most k. `score` stays the cosine similarity; a source weight
- * (answer sources) only adds a bias for ordering. At weight 0 this is a plain sort by similarity.
+ * Best chunk rows first, at most k: one per source, or up to `perDocument` for the owner's documents and
+ * notes. `score` stays the cosine similarity; a source weight (answer sources) only adds a bias for
+ * ordering. At weight 0 this is a plain sort by similarity.
  */
 export function rankHits<R extends Omit<KnowledgeHit, "score"> & { score: number | string }>(
   rows: R[],
   k: number,
   weight: SourceWeight = 0,
+  perDocument = 1,
 ): KnowledgeHit[] {
   const ranked = rows.map((r) => ({ ...r, score: Number(r.score) }));
   if (weight === 0) ranked.sort((a, b) => b.score - a.score);
   else ranked.sort((a, b) => b.score + sourceBias(b.kind, weight) - (a.score + sourceBias(a.kind, weight)));
 
-  const seen = new Set<string>();
+  const taken = new Map<string, number>();
   const hits: KnowledgeHit[] = [];
   for (const r of ranked) {
-    if (seen.has(r.sourceId)) continue;
-    seen.add(r.sourceId);
+    const n = taken.get(r.sourceId) ?? 0;
+    if (n >= (isOwnDocument(r.kind) ? perDocument : 1)) continue;
+    taken.set(r.sourceId, n + 1);
     hits.push(r);
     if (hits.length === k) break;
   }
@@ -45,7 +53,8 @@ export function rankHits<R extends Omit<KnowledgeHit, "score"> & { score: number
 }
 
 /**
- * Top-k ready, non-excluded sources of a site by cosine similarity; chunks of one source collapse to the best.
+ * Top-k ready, non-excluded sources of a site by cosine similarity; chunks of one source collapse to the best
+ * (to the best `perDocument` for the owner's documents and notes).
  * With a source weight other than 0 a bigger pool is read, so the favoured side can move up from below the cut.
  */
 export async function searchKnowledge(
@@ -53,7 +62,7 @@ export async function searchKnowledge(
   query: string,
   k = 6,
   executor: Executor = db,
-  opts: { weight?: SourceWeight } = {},
+  opts: { weight?: SourceWeight; perDocument?: number } = {},
 ): Promise<KnowledgeHit[]> {
   const weight = opts.weight ?? 0;
   const pool = weight === 0 ? k * 4 : k * 8;
@@ -97,5 +106,5 @@ export async function searchKnowledge(
       .orderBy(exact ? sql`(${distance}) + 0` : distance)
       .limit(pool);
   });
-  return rankHits(rows, k, weight);
+  return rankHits(rows, k, weight, opts.perDocument ?? 1);
 }

@@ -15,6 +15,29 @@ import { toSourceWeight, type SourceWeight } from "./sources";
 import { toAnswerStyle, type AnswerStyle } from "./style";
 
 export const SEARCH_K = 6;
+/** A chat reply reads a little wider, and up to two passages of one of the owner's documents. */
+export const CHAT_SEARCH_K = 8;
+export const CHAT_PER_DOCUMENT = 2;
+
+const QUERY_EARLIER_MESSAGES = 2;
+const QUERY_EARLIER_CHARS = 300;
+const QUERY_REPLY_TAIL_CHARS = 200;
+
+/**
+ * What the knowledge search looks for: the new message and the page's title, after what it follows from:
+ * the visitor's last messages and the end of the reply they are answering (usually the bot's question).
+ * Without those, "yes" or "I've never dyed it" finds nothing about what the conversation is on.
+ */
+export function searchQuery(message: string, history: ModelRequest["history"], pageTitle: string): string {
+  const earlier = history
+    .filter((h) => h.role === "user")
+    .slice(-QUERY_EARLIER_MESSAGES)
+    .map((h) => h.content.trim().slice(0, QUERY_EARLIER_CHARS));
+  const last = history.at(-1);
+  const replyTail =
+    last?.role === "assistant" ? (last.content.trim().split(/\n\s*\n/).at(-1) ?? "").slice(-QUERY_REPLY_TAIL_CHARS) : "";
+  return [...earlier, replyTail, `${message} ${pageTitle}`].filter(Boolean).join("\n");
+}
 
 export type AnswerSite = Pick<
   Site,
@@ -61,7 +84,8 @@ export async function generateAnswer(
   onDelta: (text: string) => void = () => {},
 ): Promise<Answer> {
   const weight = req.sourceWeight ?? toSourceWeight(site.sourceWeight);
-  const hits = await searchKnowledge(site.id, `${req.message} ${req.page.title}`, SEARCH_K, undefined, { weight });
+  const query = searchQuery(req.message, req.history, req.page.title);
+  const hits = await searchKnowledge(site.id, query, CHAT_SEARCH_K, undefined, { weight, perDocument: CHAT_PER_DOCUMENT });
   const imageHits = imageEntries(hits);
   const reply = streamModelReply({
     system: buildSystemPrompt({ ...site, sourceWeight: weight, answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle) }),

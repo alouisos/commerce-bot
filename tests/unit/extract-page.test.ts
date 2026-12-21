@@ -26,6 +26,21 @@ describe("extractPage", () => {
     expect(b.product).toMatchObject({ name: "B", price: null, currency: null });
     expect(extractPage(wrap("{not json"), "https://s.test/c").product).toBeNull();
   });
+  it("leaves out cookie-consent banners, dialogs and the skip link, and keeps a cookie policy's own text", () => {
+    const page = `<html><body>
+      <a class="skip-link screen-reader-text" href="#content">Skip to content</a>
+      <div id="content"><h1>Leave-In Spray</h1><p>Reduces frizz every day.</p></div>
+      <div id="cmplz-cookiebanner-container"><div class="cmplz-cookiebanner" role="dialog" aria-modal="true">
+        <div class="cmplz-message">We use cookies to store device information.</div><button>Accept</button></div></div>
+      <div id="cmplz-manage-consent" data-nosnippet="true"><button>Manage consent</button></div>
+      <div class="site-Cookie-Banner"><p>This site uses cookies</p></div>
+      <div role="dialog" class="newsletter-popup"><p>Join our newsletter</p></div>
+    </body></html>`;
+    expect(extractPage(page, "https://s.test/p").text).toBe("Leave-In Spray\nReduces frizz every day.");
+    const policy = `<html><body><div id="cmplz-document" class="cookie-policy"><h1>Cookie Policy</h1><p>We set two cookies.</p></div>
+      <div id="CybotCookiebotDialog"><p>Allow all cookies?</p></div></body></html>`;
+    expect(extractPage(policy, "https://s.test/cookie-policy").text).toBe("Cookie Policy\nWe set two cookies.");
+  });
   it("falls back to body and then returns empty text for empty pages", () => {
     expect(extractPage("<html><body><p>Hello there</p></body></html>", "https://s.test/").text).toBe("Hello there");
     expect(extractPage("<html><body><script>x()</script></body></html>", "https://s.test/").text).toBe("");

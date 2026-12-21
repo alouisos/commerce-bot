@@ -10,6 +10,23 @@ export type ExtractedPage = {
 };
 
 const STRIP = "script, style, noscript, nav, header, footer, aside, form, iframe, svg";
+/**
+ * Cookie-consent banners and other overlays. They sit in the page's HTML on every page, so left in they
+ * fill the knowledge base with the same consent text and drown what the page is about.
+ */
+const OVERLAYS = [
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[aria-modal="true"]',
+  "a.skip-link",
+  // Consent tools by name: Complianz, Cookiebot, OneTrust, CookieYes, iubenda, Didomi, Borlabs, Osano, Klaro, Termly.
+  "#cmplz-cookiebanner-container, .cmplz-cookiebanner, #cmplz-manage-consent",
+  "#CybotCookiebotDialog, #onetrust-consent-sdk, .cky-consent-container, #iubenda-cs-banner, #didomi-host",
+  "#BorlabsCookieBox, .osano-cm-window, .klaro, #termly-code-snippet-support, #cookie-law-info-bar, #usercentrics-root",
+  '[id*="cookie-banner" i], [class*="cookie-banner" i], [id*="cookiebanner" i], [class*="cookiebanner" i]',
+  '[id*="cookie-consent" i], [class*="cookie-consent" i], [id*="cookie-notice" i], [class*="cookie-notice" i]',
+  '[id*="consent-banner" i], [class*="consent-banner" i]',
+].join(", ");
 const BLOCKS = "p, div, li, h1, h2, h3, h4, h5, h6, br, tr, section, article, blockquote, pre, dt, dd, table";
 
 function clean(s: string): string {
@@ -72,6 +89,7 @@ export function extractPage(html: string, url: string): ExtractedPage {
   const docTitle = clean($("head > title, title").first().text());
 
   $(STRIP).remove();
+  $(OVERLAYS).remove();
   let root = $("main").first();
   if (!root.length) root = $("article").first();
   if (!root.length) root = $("body").first();
