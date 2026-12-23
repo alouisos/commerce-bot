@@ -91,6 +91,16 @@ describe("suggestCases", () => {
     expect(await db.select().from(usageEvents)).toHaveLength(1);
   });
 
+  it("a model that can't be reached gives an error, and no usage is recorded", async () => {
+    const account = await makeAccount({ plan: "starter" });
+    const site = await makeSite(account.id);
+    const down = vi.fn<CallJson>(async () => {
+      throw Object.assign(new Error("rate limited"), { status: 429 });
+    });
+    expect(await suggestCases(site.id, USER, { callModel: down })).toEqual({ error: "The model could not be reached. Try again." });
+    expect(await db.select().from(usageEvents)).toEqual([]);
+  });
+
   it("the FAKE_MODEL reply passes validation", async () => {
     const account = await makeAccount({ plan: "starter" });
     const site = await makeSite(account.id);

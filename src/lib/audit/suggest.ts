@@ -126,7 +126,14 @@ export async function suggestCases(
     section("visitor_messages", visitor),
   ].join("\n\n");
 
-  const reply = await (opts.callModel ?? defaultCallJson)(suggestSystem(site.defaultLanguage), input, SUGGEST_SCHEMA);
+  let reply;
+  try {
+    reply = await (opts.callModel ?? defaultCallJson)(suggestSystem(site.defaultLanguage), input, SUGGEST_SCHEMA);
+  } catch (err) {
+    // Overloaded, rate limited or timed out: no reply, so nothing to meter.
+    console.error("audit suggest: model call failed", { siteId }, err);
+    return { error: AUDIT_ERRORS.unreachable };
+  }
   await recordAuditUsage({ accountId: account.id, siteId, model: reply.model, usage: reply.usage, now });
 
   const items = (reply.content as { cases?: unknown } | null)?.cases;
