@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { db } from "@/db/client";
-import { bookings, contacts, conversations, emailMessages, leads, messages, promptImpressions, sales } from "@/db/schema";
+import { bookings, contacts, conversations, emailMessages, leads, messages, promptImpressions, sales, sites } from "@/db/schema";
 import { ValidationError } from "@/lib/errors";
 import { approveDraft, deletePerson, discardDraft, listPeople, listQueue, listSent, updateDraft } from "@/lib/email/admin";
 import { resetDb } from "../helpers/db";
@@ -19,6 +19,7 @@ import {
   saveDraftAction,
 } from "@/app/app/sites/[siteId]/emails/actions";
 import LeadsPage from "@/app/app/sites/[siteId]/leads/page";
+import BookingsPage from "@/app/app/sites/[siteId]/bookings/page";
 
 beforeEach(resetDb);
 
@@ -316,5 +317,15 @@ describe("deletePerson", () => {
     await makeLead(site.id, { email: "lead@example.com" });
     const html = renderToStaticMarkup(await LeadsPage({ params: Promise.resolve({ siteId: site.id }) } as never));
     expect(html).toContain("Delete all data");
+  });
+
+  it("the bookings page offers deleting a booking-only visitor, and that removes their bookings", async () => {
+    const { site } = await setup();
+    await db.update(sites).set({ purpose: "booking", clinicPhone: "+30 210 123 4567" }).where(eq(sites.id, site.id));
+    await db.insert(bookings).values({ siteId: site.id, name: "A", email: "a@example.com", phone: "+30 694 123 4567", language: "en" });
+    const html = renderToStaticMarkup(await BookingsPage({ params: Promise.resolve({ siteId: site.id }) } as never));
+    expect(html.match(/Delete all data/g)).toHaveLength(1);
+    expect(await deletePersonAction(site.id, {}, form({ email: "a@example.com", confirm: "a@example.com" }))).toEqual({ saved: true });
+    expect(await db.select().from(bookings)).toHaveLength(0);
   });
 });

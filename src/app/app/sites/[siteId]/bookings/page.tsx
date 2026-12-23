@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { relativeTime } from "@/lib/format";
 import { listBookings } from "@/lib/bookings/list";
+import { DeletePersonForm } from "../emails/delete-person-form";
 import { loadSite } from "../load-site";
 
 const CLINIC_EMAIL = {
@@ -36,6 +37,7 @@ export default async function BookingsPage({ params }: PageProps<"/app/sites/[si
                 <th>Email</th>
                 <th>Best time</th>
                 <th>Clinic email</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -56,6 +58,9 @@ export default async function BookingsPage({ params }: PageProps<"/app/sites/[si
                   </td>
                   <td data-label="Clinic email" className="whitespace-nowrap text-ink-muted">
                     {CLINIC_EMAIL[b.clinicEmailStatus]}
+                  </td>
+                  <td>
+                    <DeletePersonForm siteId={site.id} email={b.email} />
                   </td>
                 </tr>
               ))}

@@ -22,7 +22,7 @@ export function DeletePersonForm({ siteId, email }: { siteId: string; email: str
     <form action={action} className="flex min-w-64 flex-col gap-2">
       <input type="hidden" name="email" value={email} />
       <label className="flex flex-col gap-1 text-sm">
-        Deletes this person&apos;s conversations, messages, emails and consent. Type {email} to confirm.
+        Deletes this person&apos;s conversations, messages, emails, appointment requests and consent. Type {email} to confirm.
         <input name="confirm" autoComplete="off" required />
       </label>
       {state.error && (
