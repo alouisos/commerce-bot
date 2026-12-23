@@ -373,7 +373,7 @@ describe("applying a fix", () => {
   });
 
   it("a knowledge fix past the plan's storage limit is an error, not a crash, and writes nothing", async () => {
-    const { site, owner, result } = await setup();
+    const { site, result } = await setup();
     await makeSource(site.id, { bytes: Math.round(99.99 * 1024 * 1024) });
     const fact: ProposedFix = { lever: "knowledge", title: "T", text: "F".repeat(20_000), explanation: "", expectation: "" };
     expect(await applyFixAction(site.id, result.id, fact, "")).toEqual({ error: "Storage limit reached for your plan" });
