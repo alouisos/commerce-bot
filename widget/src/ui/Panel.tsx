@@ -109,7 +109,8 @@ export function Panel({
       panelRef.current?.focus();
       return;
     }
-    const el = textareaRef.current ?? panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
+    const el =
+      textareaRef.current ?? panelRef.current?.querySelector<HTMLElement>(".booking input") ?? panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
     el?.focus();
     // Focus moves on opening only, not when the sheet changes height.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -247,6 +248,22 @@ export function Panel({
     onSend(text);
   }
 
+  const bookingMode = Boolean(config.booking && onBooking);
+  const bookingBody =
+    config.booking && onBooking ? (
+      <div
+        class="scroll-wrap"
+        onFocusIn={() => {
+          // Typing on a phone brings up the keyboard: give the form the whole screen.
+          if (sheet && sheet !== "full") onSheet?.("full");
+        }}
+      >
+        <div class="scroll">
+          <BookingForm booking={config.booking} onSubmit={onBooking} />
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div
       class={`panel${isSheet ? " sheet" : ""}${leaving ? " leaving" : ""}`}
@@ -304,19 +321,7 @@ export function Panel({
           <span aria-hidden="true">×</span>
         </button>
       </div>
-      {config.booking && onBooking ? (
-        <div
-          class="scroll-wrap"
-          onFocusIn={() => {
-            // Typing on a phone brings up the keyboard: give the form the whole screen.
-            if (sheet && sheet !== "full") onSheet?.("full");
-          }}
-        >
-          <div class="scroll">
-            <BookingForm booking={config.booking} onSubmit={onBooking} />
-          </div>
-        </div>
-      ) : (
+      {bookingBody ?? (
       <>
       <div class="scroll-wrap">
       <div
@@ -373,8 +378,8 @@ export function Panel({
       </div>
       </>
       )}
-      {!(config.booking && onBooking) && consent && !fallback && <ConsentCard strings={strings} {...consent} />}
-      {config.booking && onBooking ? null : fallback ? (
+      {!bookingMode && consent && !fallback && <ConsentCard strings={strings} {...consent} />}
+      {bookingMode ? null : fallback ? (
         <FallbackForm strings={strings} onSubmit={onLead} />
       ) : (
         <div class="composer">

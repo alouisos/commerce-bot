@@ -29,6 +29,7 @@ export function BookingForm({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (step === "review") headingRef.current?.focus();
@@ -39,11 +40,14 @@ export function BookingForm({
     const value = (e.currentTarget as HTMLInputElement).value;
     setV((cur) => ({ ...cur, [k]: value }));
     if (k === "phone") setPhoneError(false);
+    if (k === "name") nameRef.current?.setCustomValidity("");
   };
 
   function review(e: Event) {
     e.preventDefault();
     const form = formRef.current;
+    // A name of only spaces counts as empty.
+    nameRef.current?.setCustomValidity(v.name.trim() ? "" : s.name);
     // Browser validation first (required, email); it focuses the first invalid field itself.
     if (form && !form.checkValidity()) {
       form.reportValidity();
@@ -128,11 +132,11 @@ export function BookingForm({
   }
 
   return (
-    <form class="booking" ref={formRef} noValidate={false} onSubmit={review}>
+    <form class="booking" ref={formRef} onSubmit={review}>
       <p class="booking-intro">{s.intro}</p>
       <label>
         {s.name}
-        <input type="text" name="name" autoComplete="name" required maxLength={100} value={v.name} onInput={set("name")} />
+        <input ref={nameRef} type="text" name="name" autoComplete="name" required maxLength={100} value={v.name} onInput={set("name")} />
       </label>
       <label>
         {s.email}

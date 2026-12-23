@@ -1,5 +1,5 @@
 /** @jsxImportSource preact */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookingConfig, WidgetConfig } from "../../src/shared/widget-protocol";
 import { App } from "../src/ui/App";
@@ -56,6 +56,7 @@ function fill(phone = "+30 694 123 4567") {
   fireEvent.input(screen.getByLabelText(/Phone/), { target: { value: phone } });
   fireEvent.input(screen.getByLabelText(/Best time/), { target: { value: "mornings" } });
 }
+const isPrompt = (c: Call) => c.url.pathname.endsWith("/prompt");
 const submit = () => fireEvent.submit(screen.getByRole("button", { name: "Review" }).closest("form")!);
 
 beforeEach(() => sessionStorage.clear());
@@ -147,5 +148,43 @@ describe("booking form", () => {
     release();
     await screen.findByText("Thanks, we received your request.");
     expect(calls.filter((c) => c.url.pathname.endsWith("/booking"))).toHaveLength(1);
+  });
+
+  it("makes no suggestion or conversation requests and shows no bubble, even with chat defaults", async () => {
+    const calls = stub();
+    const full: WidgetConfig = { ...cfg, proactivity: "active", emailCapture: true };
+    const tracker = { summary: () => ({ intent: "browsing", confidence: 1 }) } as never;
+    vi.useFakeTimers();
+    sessionStorage.setItem("cc_cid", "c1");
+    render(<App config={full} apiBase={API} siteKey="pk_test" store={sessionStorage} tracker={tracker} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.queryByText("Hi, ask me anything")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Open chat"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    vi.useRealTimers();
+    expect(calls.filter((c) => isPrompt(c) || c.url.pathname.endsWith("/conversation"))).toHaveLength(0);
+    expect(screen.queryByText(/personalised recommendations/)).toBeNull();
+  });
+
+  it("does not let a whitespace-only name reach review", async () => {
+    stub();
+    render(<App config={cfg} apiBase={API} siteKey="pk_test" store={sessionStorage} />);
+    await openForm();
+    fill();
+    fireEvent.input(screen.getByLabelText(/Full name/), { target: { value: "   " } });
+    submit();
+    expect(screen.queryByText("Check your details")).toBeNull();
+  });
+
+  it("focuses the name field on open", async () => {
+    stub();
+    render(<App config={cfg} apiBase={API} siteKey="pk_test" store={sessionStorage} />);
+    await openForm();
+    const name = screen.getByLabelText(/Full name/);
+    expect((name.getRootNode() as Document).activeElement).toBe(name);
   });
 });
