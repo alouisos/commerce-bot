@@ -80,9 +80,14 @@ export function FixDialog({
   useEffect(() => {
     headingRef.current?.focus();
   }, [step]);
+  // Apply takes focus once per preview, after the step has finished (until then it is disabled and can't
+  // hold focus); later re-renders with the same preview leave focus where the owner put it.
+  const focusedFor = useRef<object | null>(null);
   useEffect(() => {
-    if (shown) applyRef.current?.focus();
-  }, [shown]);
+    if (!shown || pending || focusedFor.current === shown) return;
+    focusedFor.current = shown;
+    applyRef.current?.focus();
+  }, [shown, pending]);
 
   /** Runs one step: the status line says what is happening, then what came of it. */
   function act(label: string, fn: () => Promise<string>) {
