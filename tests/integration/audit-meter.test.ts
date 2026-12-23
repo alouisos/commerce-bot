@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db/client";
-import { usageEvents } from "@/db/schema";
+import { monthlyUsage, usageEvents } from "@/db/schema";
 import { resetDb } from "../helpers/db";
 import { makeAccount, makeSite } from "../helpers/factories";
 import { getMonthUsage, OWNER_KINDS, recordAuditUsage } from "@/lib/usage/meter";
@@ -34,7 +34,6 @@ describe("audit metering", () => {
     expect(auditBlocked(paid, now)).toBe(false);
     expect(auditBlocked({ ...paid, removedAt: new Date("2026-12-20T00:00:00Z") }, now)).toBe(true);
     // A spent owner budget (owner_ai_cost_micros above the ceiling) is not a reason to block audits.
-    const { monthlyUsage } = await import("@/db/schema");
     await db.insert(monthlyUsage).values({ accountId: paid.id, month: "2026-12", ownerAiCostMicros: 999_999_999_999 });
     expect(auditBlocked(paid, now)).toBe(false);
   });

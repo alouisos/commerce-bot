@@ -20,9 +20,9 @@ import {
 } from "drizzle-orm/pg-core";
 import type { InsightsContent } from "@/lib/insights/prompt";
 import type { LimitOverrides } from "@/lib/plans";
-import type { VisitSummary } from "@/shared/widget-protocol";
+import type { VisitSummary, WidgetImage } from "@/shared/widget-protocol";
 import type { AuditFinding, AuditTurn, LeverSnapshot } from "@/lib/audit/types";
-import type { TestSource } from "@/lib/chat/test-chat";
+import type { TestReply, TestSource } from "@/lib/chat/test-chat";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -796,9 +796,9 @@ export const auditResults = pgTable(
     question: text("question").notNull(),
     answer: text("answer").notNull().default(""),
     followUps: jsonb("follow_ups").$type<string[]>().notNull().default([]),
-    images: jsonb("images").$type<{ id: string; url?: string; title?: string }[]>().notNull().default([]),
+    images: jsonb("images").$type<WidgetImage[]>().notNull().default([]),
     sources: jsonb("sources").$type<TestSource[]>().notNull().default([]),
-    page: jsonb("page").$type<{ url?: string; title?: string } | null>(),
+    page: jsonb("page").$type<TestReply["page"] | null>(),
     verdict: text("verdict", { enum: ["good", "problem", "error"] }).notNull(),
     findings: jsonb("findings").$type<AuditFinding[]>().notNull().default([]),
     likelyCause: text("likely_cause"),
@@ -821,8 +821,8 @@ export const auditChanges = pgTable(
     lever: text("lever", {
       enum: ["guardrails", "personality", "personalityNotes", "answerStyle", "chatModel", "knowledge"],
     }).notNull(),
-    before: jsonb("before"),
-    after: jsonb("after"),
+    before: jsonb("before").$type<string | { sourceId: string } | null>(),
+    after: jsonb("after").$type<string | { sourceId: string } | null>(),
     resultId: uuid("result_id").references(() => auditResults.id, { onDelete: "set null" }),
     undoneAt: timestamp("undone_at"),
     createdAt: createdAt(),
