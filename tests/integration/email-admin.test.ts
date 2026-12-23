@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { db } from "@/db/client";
-import { contacts, conversations, emailMessages, leads, messages, promptImpressions, sales } from "@/db/schema";
+import { bookings, contacts, conversations, emailMessages, leads, messages, promptImpressions, sales } from "@/db/schema";
 import { ValidationError } from "@/lib/errors";
 import { approveDraft, deletePerson, discardDraft, listPeople, listQueue, listSent, updateDraft } from "@/lib/email/admin";
 import { resetDb } from "../helpers/db";
@@ -286,6 +286,16 @@ describe("deletePerson", () => {
     expect(await db.select().from(leads).where(eq(leads.id, elseLead.id))).toHaveLength(1);
 
     expect(await deletePerson(site.id, "a@example.com")).toEqual({ deleted: false });
+  });
+
+  it("removes the person's appointment requests on this site only", async () => {
+    const { site, foreign } = await setup();
+    const base = { name: "A", phone: "+30 694 123 4567", language: "en" };
+    await db.insert(bookings).values({ ...base, siteId: site.id, email: "a@example.com" });
+    const [other] = await db.insert(bookings).values({ ...base, siteId: site.id, email: "b@example.com" }).returning();
+    const [elsewhere] = await db.insert(bookings).values({ ...base, siteId: foreign.id, email: "a@example.com" }).returning();
+    expect(await deletePerson(site.id, "A@example.com")).toEqual({ deleted: true });
+    expect((await db.select().from(bookings)).map((b) => b.id).sort()).toEqual([other.id, elsewhere.id].sort());
   });
 
   it("the action needs the email typed again", async () => {

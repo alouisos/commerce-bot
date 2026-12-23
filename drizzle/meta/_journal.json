@@ -232,6 +232,13 @@
       "when": 1798025913744,
       "tag": "0032_audit_run_started_at",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798037371445,
+      "tag": "0033_booking_mode",
+      "breakpoints": true
     }
   ]
 }

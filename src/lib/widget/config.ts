@@ -84,5 +84,6 @@ export async function buildWidgetConfig(
     emailCapture: await canOfferEmail(site, site.account, now),
     consentMode: site.consentMode,
     testMode,
+    booking: null,
   };
 }

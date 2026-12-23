@@ -159,9 +159,23 @@ export const sites = pgTable(
     chatModel: text("chat_model", { enum: ["claude-sonnet-5-5", "claude-haiku-5-5"] }),
     /** The model that writes page suggestions; null is the server's CHAT_MODEL. */
     suggestionModel: text("suggestion_model", { enum: ["claude-sonnet-5-5", "claude-haiku-5-5"] }),
+    /** "booking": the widget is an appointment-request form with no AI (src/lib/bookings). */
+    purpose: text("purpose", { enum: ["assistant", "booking"] })
+      .notNull()
+      .default("assistant"),
+    /** Where booking requests go; null means the account's owners. */
+    bookingsEmail: text("bookings_email"),
+    /** The clinic's contact details, in the visitor's confirmation email. Booking mode needs a phone. */
+    clinicPhone: text("clinic_phone").notNull().default(""),
+    clinicAddress: text("clinic_address").notNull().default(""),
+    /** Null is the site's base URL. */
+    clinicWebsite: text("clinic_website"),
+    /** Shown under the booking form when set. */
+    privacyUrl: text("privacy_url"),
     createdAt: createdAt(),
   },
   (t) => [
+    check("sites_purpose_check", sql`${t.purpose} in ('assistant', 'booking')`),
     check("sites_source_weight_check", sql`${t.sourceWeight} between -2 and 2`),
     check("sites_answer_style_check", sql`${t.answerStyle} in ('sales', 'factual')`),
     check("sites_chat_model_check", sql`${t.chatModel} in ('claude-sonnet-5-5', 'claude-haiku-5-5')`),
@@ -390,6 +404,42 @@ export const leads = pgTable("leads", {
     .default("fallback"),
   createdAt: createdAt(),
 });
+
+/** Appointment requests from a booking-mode site's form. Kept on the leads retention schedule. */
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: id(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Lowercased. */
+    email: text("email").notNull(),
+    /** As the visitor typed it, trimmed. */
+    phone: text("phone").notNull(),
+    bestTime: text("best_time").notNull().default(""),
+    /** The visitor's language ("en" or "el"): their confirmation email's language. */
+    language: text("language").notNull(),
+    clinicEmailStatus: text("clinic_email_status", { enum: ["pending", "sent", "failed"] })
+      .notNull()
+      .default("pending"),
+    /** skipped: this address already got a confirmation from this site in the last 24 hours. */
+    visitorEmailStatus: text("visitor_email_status", { enum: ["pending", "sent", "skipped", "failed"] })
+      .notNull()
+      .default("pending"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("bookings_site_created_idx").on(t.siteId, t.createdAt),
+    index("bookings_site_email_idx").on(t.siteId, t.email),
+    check("bookings_clinic_email_status_check", sql`${t.clinicEmailStatus} in ('pending', 'sent', 'failed')`),
+    check(
+      "bookings_visitor_email_status_check",
+      sql`${t.visitorEmailStatus} in ('pending', 'sent', 'skipped', 'failed')`,
+    ),
+  ],
+);
 
 export const siteInsights = pgTable(
   "site_insights",
@@ -839,6 +889,7 @@ export type KbSource = typeof kbSources.$inferSelect;
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Lead = typeof leads.$inferSelect;
+export type Booking = typeof bookings.$inferSelect;
 export type SiteInsight = typeof siteInsights.$inferSelect;
 export type PromptImpression = typeof promptImpressions.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;

@@ -93,6 +93,43 @@ export type WidgetConfig = {
   consentMode: "auto" | "required" | "off";
   /** The request carried this site's valid test key: the owner's test tab (see `test` on requests). */
   testMode: boolean;
+  /** Set when the site is in booking mode: the widget shows the booking-request form instead of a chat. */
+  booking: BookingConfig | null;
+};
+
+/** The booking-request form's copy, in the visitor's language. */
+export type BookingStrings = {
+  intro: string;
+  name: string;
+  email: string;
+  phone: string;
+  bestTime: string;
+  optional: string;
+  review: string;
+  check: string;
+  edit: string;
+  send: string;
+  sending: string;
+  done: string;
+  doneCall: string;
+  notice: string;
+  privacy: string;
+  error: string;
+  invalidPhone: string;
+};
+
+export type BookingConfig = { strings: BookingStrings; clinicName: string; clinicPhone: string; privacyUrl: string | null };
+
+/** POST /api/widget/booking: an appointment request from the booking form. */
+export type BookingRequest = {
+  key: string;
+  sid: string;
+  name: string;
+  email: string;
+  phone: string;
+  bestTime: string;
+  language: string;
+  test?: string;
 };
 
 export type WidgetImage = { id: string; url: string; caption: string };

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
+  bookings,
   buyerEmails,
   buyerOrders,
   buyers,
@@ -90,7 +91,17 @@ describe("applyRetention", () => {
       .returning();
 
     const res = await applyRetention(now);
-    expect(res).toEqual({ conversations: 2, impressions: 1, leads: 1, emails: 1, contacts: 2, sales: 0, buyerOrders: 0, buyers: 0 });
+    expect(res).toEqual({
+      conversations: 2,
+      impressions: 1,
+      leads: 1,
+      bookings: 0,
+      emails: 1,
+      contacts: 2,
+      sales: 0,
+      buyerOrders: 0,
+      buyers: 0,
+    });
 
     expect(await ids(db.select({ id: conversations.id }).from(conversations))).toEqual([keep24.id, keep6.id, mid24.id].sort());
     expect(await db.select().from(messages).where(eq(messages.conversationId, old24.id))).toHaveLength(0);
@@ -110,6 +121,16 @@ describe("applyRetention", () => {
     await makeLead(site.id, { email: "gone@example.com", source: "consent", createdAt: monthsAgo(12) });
     await applyRetention(now);
     expect(await ids(db.select({ id: leads.id }).from(leads))).toEqual([kept.id]);
+  });
+
+  it("deletes bookings on the leads schedule", async () => {
+    const account = await makeAccount();
+    const site = await makeSite(account.id, { retentionMonths: 6, purpose: "booking", clinicPhone: "+30 210 000 0000" });
+    const base = { siteId: site.id, name: "Maria", email: "maria@example.com", phone: "+30 694 123 4567", language: "en" };
+    await db.insert(bookings).values({ ...base, createdAt: monthsAgo(7) });
+    const [kept] = await db.insert(bookings).values({ ...base, createdAt: monthsAgo(5) }).returning();
+    expect((await applyRetention(now)).bookings).toBe(1);
+    expect(await ids(db.select({ id: bookings.id }).from(bookings))).toEqual([kept.id]);
   });
 
   it("deletes sales older than the site's retention", async () => {
