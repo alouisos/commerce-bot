@@ -1,7 +1,7 @@
 // An answer audit run: every active test case asked through the real visitor answer path with the levers
 // as they were when the run was started, each answer graded by the reviewer, and the results saved. The
 // cost goes to usage_events only (kind "audit"), never to the visitor bot's or the owner's monthly budget.
-import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, auditResults, auditRuns, sites, type Account, type Site } from "@/db/schema";
 import type { TokenUsage } from "@/lib/ai/pricing";
@@ -68,7 +68,12 @@ export async function startAudit(
     .orderBy(desc(auditRuns.createdAt), desc(auditRuns.id))
     .limit(RUNS_KEPT);
   await db.delete(auditRuns).where(and(eq(auditRuns.siteId, siteId), notInArray(auditRuns.id, kept)));
-  await enqueue(JOBS.auditRun, { runId: run.id });
+  try {
+    await enqueue(JOBS.auditRun, { runId: run.id });
+  } catch (err) {
+    await db.update(auditRuns).set({ status: "failed", finishedAt: new Date() }).where(eq(auditRuns.id, run.id));
+    throw err;
+  }
   return { runId: run.id };
 }
 
@@ -104,7 +109,10 @@ async function runCase(
       if (err instanceof ModelEmptyReplyError) await meter(err.model, err.usage);
       return { ...base, verdict: "error" };
     }
-    if ("error" in answered) return { ...base, verdict: "error" };
+    if ("error" in answered) {
+      console.error("audit answer failed: no page to answer on", { runId: run.id, caseId: item.id });
+      return { ...base, verdict: "error" };
+    }
     const { reply } = answered;
     await meter(reply.model, answered.usage);
     if (answered.searchUsage) await meter(answered.searchUsage.model, answered.searchUsage.usage);
@@ -150,42 +158,89 @@ async function runCase(
     .where(eq(auditRuns.id, run.id));
 }
 
-/** The audit-run job. A case that fails is saved as an error and the run goes on; anything else fails the run. */
+/**
+ * The audit-run job. A case that fails is saved as an error and the run goes on; anything else fails the run.
+ * An account blocked since the run was queued makes no model calls: the run fails.
+ */
 export async function runAudit(runId: string, opts: { callModel?: CallJson; concurrency?: number } = {}): Promise<void> {
-  const [run] = await db.select().from(auditRuns).where(eq(auditRuns.id, runId)).limit(1);
-  // Gone (pruned) or already picked up: nothing to do.
-  if (!run || run.status !== "queued") return;
+  // Claim the run, so a second delivery of the job (or a pruned run) does nothing.
+  const [run] = await db
+    .update(auditRuns)
+    .set({ status: "running" })
+    .where(and(eq(auditRuns.id, runId), eq(auditRuns.status, "queued")))
+    .returning();
+  if (!run) return;
   const callModel = opts.callModel ?? defaultCallJson;
+  const finish = (status: "done" | "failed") =>
+    db.update(auditRuns).set({ status, finishedAt: new Date() }).where(eq(auditRuns.id, runId));
+  let cases: AuditCase[];
+  let site: Site;
+  let account: Account;
+  let catalogue: string | null;
   try {
-    const { site, account } = await siteWithAccount(run.siteId);
-    const cases = await listCases(run.siteId);
+    ({ site, account } = await siteWithAccount(run.siteId));
+    if (auditBlocked(account)) {
+      await finish("failed");
+      return;
+    }
+    cases = await listCases(run.siteId);
     // The cases may have changed since the run was queued; the total is what is actually asked.
-    await db.update(auditRuns).set({ status: "running", total: cases.length }).where(eq(auditRuns.id, runId));
-    const catalogue = await productCatalogue(site.id, site.defaultLanguage);
-
-    let next = 0;
-    const worker = async () => {
-      while (next < cases.length) {
-        const item = cases[next++];
-        await runCase(run, site, account.id, item, catalogue, callModel);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? CONCURRENCY) }, worker));
-    await db.update(auditRuns).set({ status: "done", finishedAt: new Date() }).where(eq(auditRuns.id, runId));
+    await db.update(auditRuns).set({ total: cases.length }).where(eq(auditRuns.id, runId));
+    catalogue = await productCatalogue(site.id, site.defaultLanguage);
   } catch (err) {
-    await db.update(auditRuns).set({ status: "failed", finishedAt: new Date() }).where(eq(auditRuns.id, runId));
+    await finish("failed");
     throw err;
   }
+
+  let next = 0;
+  const worker = async () => {
+    while (next < cases.length) {
+      const item = cases[next++];
+      await runCase(run, site, account.id, item, catalogue, callModel);
+    }
+  };
+  // Every worker settles before the run's status is set, so none writes to a run already marked failed.
+  const settled = await Promise.allSettled(Array.from({ length: Math.max(1, opts.concurrency ?? CONCURRENCY) }, worker));
+  const failure = settled.find((s): s is PromiseRejectedResult => s.status === "rejected");
+  await finish(failure ? "failed" : "done");
+  if (failure) throw failure.reason;
 }
 
-/** The site's newest run and the one before it, each with its results. */
-export async function latestRuns(siteId: string): Promise<{ current: AuditRunView | null; previous: AuditRunView | null }> {
-  const runs = await db
+/** A run still queued or running this long after it was created has outlived its job (the queue's expiry). */
+export const RUN_STALE_SECONDS = 1800;
+
+/** The site's newest run (any status) and the newest finished run before it, each with its results. */
+export async function latestRuns(
+  siteId: string,
+  opts: { now?: Date } = {},
+): Promise<{ current: AuditRunView | null; previous: AuditRunView | null }> {
+  const now = opts.now ?? new Date();
+  // A run whose job expired or died would otherwise be polled forever.
+  await db
+    .update(auditRuns)
+    .set({ status: "failed", finishedAt: now })
+    .where(
+      and(
+        eq(auditRuns.siteId, siteId),
+        inArray(auditRuns.status, ["queued", "running"]),
+        lt(auditRuns.createdAt, new Date(now.getTime() - RUN_STALE_SECONDS * 1000)),
+      ),
+    );
+  const [newest] = await db
     .select()
     .from(auditRuns)
     .where(eq(auditRuns.siteId, siteId))
     .orderBy(desc(auditRuns.createdAt), desc(auditRuns.id))
-    .limit(2);
+    .limit(1);
+  const [previousDone] = newest
+    ? await db
+        .select()
+        .from(auditRuns)
+        .where(and(eq(auditRuns.siteId, siteId), eq(auditRuns.status, "done"), lt(auditRuns.createdAt, newest.createdAt)))
+        .orderBy(desc(auditRuns.createdAt), desc(auditRuns.id))
+        .limit(1)
+    : [];
+  const runs = previousDone ? [newest, previousDone] : newest ? [newest] : [];
   const results =
     runs.length === 0
       ? []
@@ -205,8 +260,8 @@ export function effectiveVerdict(r: Pick<AuditResult, "verdict" | "ownerVerdict"
 }
 
 /**
- * Cases asked in both runs whose answer went from a problem to good (fixed) or from good to a problem (new
- * problems). An error on either side counts as neither, and a case in only one run is not compared.
+ * Fixed: a case that was a problem in the previous run and is good now. New problems: a case that is a
+ * problem now and was not one before (good, an error, or not asked then). Matched by case.
  */
 export function compareRuns(current: AuditRunView, previous: AuditRunView | null): { fixed: number; newProblems: number } {
   if (!previous) return { fixed: 0, newProblems: 0 };
@@ -217,7 +272,7 @@ export function compareRuns(current: AuditRunView, previous: AuditRunView | null
     const was = r.caseId ? before.get(r.caseId) : undefined;
     const now = effectiveVerdict(r);
     if (was === "problem" && now === "good") fixed++;
-    if (was === "good" && now === "problem") newProblems++;
+    if (was !== "problem" && now === "problem") newProblems++;
   }
   return { fixed, newProblems };
 }

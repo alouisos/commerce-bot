@@ -21,12 +21,22 @@ vi.mock("@/lib/chat/model", async (importOriginal) => {
   };
 });
 
+// enqueue can be made to fail, to check the run it was for is not left queued.
+const queue = vi.hoisted(() => ({ fail: false }));
+vi.mock("@/lib/jobs", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("@/lib/jobs")>();
+  return {
+    ...mod,
+    enqueue: (...args: Parameters<typeof mod.enqueue>) => (queue.fail ? Promise.reject(new Error("queue down")) : mod.enqueue(...args)),
+  };
+});
+
 const current = vi.hoisted(() => ({ user: { id: "", email: "" } }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => current.user }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
 import { db } from "@/db/client";
-import { auditResults, auditRuns, monthlyUsage, usageEvents } from "@/db/schema";
+import { accounts, auditResults, auditRuns, monthlyUsage, usageEvents } from "@/db/schema";
 import { createCases, type CaseInput } from "@/lib/audit/cases";
 import { AUDIT_ERRORS } from "@/lib/audit/gate";
 import type { CallJson } from "@/lib/audit/model";
@@ -41,6 +51,7 @@ import { setOwnerVerdictAction, startAuditAction } from "@/app/app/sites/[siteId
 beforeEach(async () => {
   await resetDb();
   clearEnqueuedJobs();
+  queue.fail = false;
   requests.length = 0;
 });
 
@@ -250,26 +261,91 @@ describe("running an audit", () => {
       r("e", "problem"), // was an error: neither
       r("f", "error"), // is an error: neither
       r("g", "problem"), // still a problem
-      r("h", "problem"), // a new case: not matched
-      r(null, "problem"), // its case was deleted
+      r("h", "problem"), // a new case: new problem
+      r(null, "problem"), // its case was deleted: not in the previous run, so new
+      r("i", "good"), // a new case that is fine: neither
     ]);
-    expect(compareRuns(current, previous)).toEqual({ fixed: 3, newProblems: 1 });
+    // New problems: b, e, h and the deleted case.
+    expect(compareRuns(current, previous)).toEqual({ fixed: 3, newProblems: 4 });
     expect(compareRuns(current, null)).toEqual({ fixed: 0, newProblems: 0 });
   });
 
-  it("latestRuns returns the newest two runs with their results, newest first", async () => {
+  it("latestRuns returns the newest run and the newest finished run before it", async () => {
     const { site, owner } = await setup();
     await createCases(site.id, [input()]);
-    const first = await started(site.id, owner.id, new Date("2026-12-22T10:00:00Z"));
+    const first = await started(site.id, owner.id, new Date("2026-12-23T08:00:00Z"));
     await runAudit(first, { callModel: reviewer });
-    const second = await started(site.id, owner.id, new Date("2026-12-23T10:00:00Z"));
-    const third = await started(site.id, owner.id, new Date("2026-12-23T11:00:00Z"));
-    await runAudit(third, { callModel: reviewer });
-    const { current, previous } = await latestRuns(site.id);
-    expect(current?.id).toBe(third);
-    expect(current?.results).toHaveLength(1);
-    expect(previous?.id).toBe(second);
-    expect(previous?.results).toEqual([]);
+    const failed = await started(site.id, owner.id, new Date("2026-12-23T09:00:00Z"));
+    await db.update(auditRuns).set({ status: "failed" }).where(eq(auditRuns.id, failed));
+    const queued = await started(site.id, owner.id, new Date("2026-12-23T10:00:00Z"));
+    const now = new Date("2026-12-23T10:05:00Z");
+    let runs = await latestRuns(site.id, { now });
+    expect(runs.current).toMatchObject({ id: queued, status: "queued", results: [] });
+    expect(runs.previous?.id).toBe(first);
+    expect(runs.previous?.results).toHaveLength(1);
+
+    await runAudit(queued, { callModel: reviewer });
+    runs = await latestRuns(site.id, { now });
+    expect(runs.current).toMatchObject({ id: queued, status: "done" });
+    expect(runs.current?.results).toHaveLength(1);
+    expect(runs.previous?.id).toBe(first);
+  });
+
+  it("latestRuns fails a run still queued or running after its job's expiry", async () => {
+    const { site, owner } = await setup();
+    await createCases(site.id, [input()]);
+    const created = new Date("2026-12-23T10:00:00Z");
+    const stuck = await started(site.id, owner.id, created);
+    const running = await started(site.id, owner.id, new Date("2026-12-23T10:01:00Z"));
+    await db.update(auditRuns).set({ status: "running" }).where(eq(auditRuns.id, running));
+
+    let runs = await latestRuns(site.id, { now: new Date(created.getTime() + 1799_000) });
+    expect(runs.current).toMatchObject({ id: running, status: "running" });
+
+    const later = new Date("2026-12-23T11:00:00Z");
+    runs = await latestRuns(site.id, { now: later });
+    expect(runs.current).toMatchObject({ id: running, status: "failed", finishedAt: later });
+    const [old] = await db.select().from(auditRuns).where(eq(auditRuns.id, stuck));
+    expect(old.status).toBe("failed");
+  });
+
+  it("a run whose account was blocked after it was queued fails without calling a model", async () => {
+    const { account, site, owner } = await setup();
+    await createCases(site.id, [input()]);
+    const runId = await started(site.id, owner.id);
+    await db.update(accounts).set({ removedAt: new Date() }).where(eq(accounts.id, account.id));
+    let reviews = 0;
+    await runAudit(runId, {
+      callModel: async (...a) => {
+        reviews++;
+        return reviewer(...a);
+      },
+    });
+    expect(requests).toEqual([]);
+    expect(reviews).toBe(0);
+    const [run] = await db.select().from(auditRuns).where(eq(auditRuns.id, runId));
+    expect(run.status).toBe("failed");
+    expect(run.finishedAt).toBeInstanceOf(Date);
+    expect(await db.select().from(auditResults)).toEqual([]);
+    expect(await db.select().from(usageEvents)).toEqual([]);
+  });
+
+  it("a run is claimed once: a second delivery of the job does nothing", async () => {
+    const { site, owner } = await setup();
+    await createCases(site.id, [input()]);
+    const runId = await started(site.id, owner.id);
+    await Promise.all([runAudit(runId, { callModel: reviewer }), runAudit(runId, { callModel: reviewer })]);
+    expect(requests).toHaveLength(1);
+    expect(await db.select().from(auditResults)).toHaveLength(1);
+  });
+
+  it("a run that can't be queued is marked failed", async () => {
+    const { site, owner } = await setup();
+    await createCases(site.id, [input()]);
+    queue.fail = true;
+    await expect(startAudit(site.id, owner.id)).rejects.toThrow("queue down");
+    const [run] = await db.select().from(auditRuns);
+    expect(run.status).toBe("failed");
   });
 
   it("blocked account cannot start", async () => {
