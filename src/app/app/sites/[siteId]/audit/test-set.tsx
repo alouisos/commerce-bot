@@ -32,7 +32,14 @@ type Props = {
   maxCases: number;
   messageMax: number;
   blocked: boolean;
+  /** The site's default language: where the question-language choice starts. */
+  defaultLanguage: string;
 };
+
+const LANGUAGES = [
+  { code: "en", label: "English" },
+  { code: "el", label: "Ελληνικά" },
+] as const;
 
 const MAX_TURNS = 6;
 const toInput = (c: CaseView | CaseInput): CaseInput => ({
@@ -43,7 +50,8 @@ const toInput = (c: CaseView | CaseInput): CaseInput => ({
   pageSourceId: c.pageSourceId,
 });
 
-export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }: Props) {
+export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked, defaultLanguage }: Props) {
+  const [language, setLanguage] = useState<string>(defaultLanguage === "el" ? "el" : "en");
   const [mode, setMode] = useState<"list" | "add" | "review">("list");
   const [editing, setEditing] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<{ input: CaseInput; keep: boolean }[]>([]);
@@ -64,7 +72,7 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
   const suggest = () =>
     start(async () => {
       setError(null);
-      const out = await suggestCasesAction(siteId);
+      const out = await suggestCasesAction(siteId, language);
       if ("error" in out) return setError(out.error);
       setSuggestions(out.cases.map((input, i) => ({ input, keep: i < room })));
       setMode("review");
@@ -105,6 +113,21 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
             >
               {pending ? "Suggesting…" : "Suggest questions"}
             </button>
+            <fieldset className="audit-lang" disabled={pending}>
+              <legend className="sr-only">Question language</legend>
+              {LANGUAGES.map((l) => (
+                <label key={l.code} lang={l.code}>
+                  <input
+                    type="radio"
+                    name="audit-question-language"
+                    value={l.code}
+                    checked={language === l.code}
+                    onChange={() => setLanguage(l.code)}
+                  />
+                  {l.label}
+                </label>
+              ))}
+            </fieldset>
             <button type="button" id="audit-add-question" onClick={() => setMode("add")} disabled={pending || room <= 0}>
               Add a question
             </button>

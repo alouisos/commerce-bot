@@ -47,6 +47,14 @@ export const SUGGEST_SCHEMA = {
   },
 } as const;
 
+export type AuditLanguage = "en" | "el";
+
+/** The language to write suggestions in: the owner's choice when it is one we support, else the site's default. */
+export function auditLanguage(choice: string | undefined, siteDefault: string): AuditLanguage {
+  if (choice === "en" || choice === "el") return choice;
+  return siteDefault === "el" ? "el" : "en";
+}
+
 export function suggestSystem(language: string): string {
   return `You write test questions for a shop's AI shopping assistant, so the shop owner can check how it answers.
 Write ${WANTED_CASES} test cases in the language with code "${language}". Cover this mix: choosing a product, "do I need X?", how-to or routine, ingredients or safety, shipping and returns, price, one off-topic question, and one question the shop's information cannot answer.
@@ -67,7 +75,7 @@ function section(label: string, body: string | null): string {
 export async function suggestCases(
   siteId: string,
   userId: string,
-  opts: { now?: Date; callModel?: CallJson } = {},
+  opts: { now?: Date; callModel?: CallJson; language?: string } = {},
 ): Promise<CaseInput[] | { error: string }> {
   const now = opts.now ?? new Date();
   const [row] = await db
@@ -128,7 +136,7 @@ export async function suggestCases(
 
   let reply;
   try {
-    reply = await (opts.callModel ?? defaultCallJson)(suggestSystem(site.defaultLanguage), input, SUGGEST_SCHEMA);
+    reply = await (opts.callModel ?? defaultCallJson)(suggestSystem(auditLanguage(opts.language, site.defaultLanguage)), input, SUGGEST_SCHEMA);
   } catch (err) {
     // Overloaded, rate limited or timed out: no reply, so nothing to meter.
     console.error("audit suggest: model call failed", { siteId }, err);

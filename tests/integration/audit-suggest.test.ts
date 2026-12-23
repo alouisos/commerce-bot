@@ -114,4 +114,29 @@ describe("suggestCases", () => {
     for (const c of cases) expect(caseInputSchema.safeParse(c).success).toBe(true);
     expect((cases[1] as { history: unknown[] }).history).toHaveLength(2);
   });
+
+  it("writes in the chosen language", async () => {
+    const account = await makeAccount({ plan: "starter" });
+    const site = await makeSite(account.id, { defaultLanguage: "en" });
+    const callModel = model({ cases: [good] });
+    await suggestCases(site.id, USER, { callModel, language: "el" });
+    expect(callModel.mock.calls[0][0]).toContain('code "el"');
+  });
+
+  it("an unknown language falls back to the site default", async () => {
+    const account = await makeAccount({ plan: "starter" });
+    const site = await makeSite(account.id, { defaultLanguage: "el" });
+    const callModel = model({ cases: [good] });
+    await suggestCases(site.id, USER, { callModel, language: "fr" });
+    expect(callModel.mock.calls[0][0]).toContain('code "el"');
+    expect(callModel.mock.calls[0][0]).not.toContain('code "fr"');
+  });
+
+  it("no language uses the site default", async () => {
+    const account = await makeAccount({ plan: "starter" });
+    const site = await makeSite(account.id, { defaultLanguage: "el" });
+    const callModel = model({ cases: [good] });
+    await suggestCases(site.id, USER, { callModel });
+    expect(callModel.mock.calls[0][0]).toContain('code "el"');
+  });
 });

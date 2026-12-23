@@ -1864,6 +1864,24 @@ html:has(.cx) {
     align-items: center;
     gap: 0.5rem;
   }
+  /* The language suggested questions are written in: a compact pair beside the Suggest button. */
+  .audit-lang {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.85rem;
+    margin-inline-end: 0.5rem;
+    font-size: 0.875rem;
+    color: var(--ink-muted);
+  }
+  .audit-lang label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    cursor: pointer;
+  }
+  .audit-lang label:has(input:checked) {
+    color: var(--ink);
+  }
   .audit-findings {
     display: flex;
     flex-direction: column;

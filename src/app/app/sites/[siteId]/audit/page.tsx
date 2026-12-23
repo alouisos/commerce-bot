@@ -147,6 +147,7 @@ export default async function AuditPage({ params }: PageProps<"/app/sites/[siteI
             maxCases={MAX_ACTIVE_CASES}
             messageMax={LIMITS.messageMaxChars}
             blocked={blocked}
+            defaultLanguage={site.defaultLanguage}
           />
         </div>
         <LeversPanel
