@@ -40,7 +40,7 @@ import { accounts, auditResults, auditRuns, monthlyUsage, usageEvents } from "@/
 import { createCases, type CaseInput } from "@/lib/audit/cases";
 import { AUDIT_ERRORS } from "@/lib/audit/gate";
 import type { CallJson } from "@/lib/audit/model";
-import { compareRuns, latestRuns, liveBotBlocked, RUN_STALE_SECONDS, runAudit, startAudit, type AuditRunView } from "@/lib/audit/run";
+import { compareRuns, latestRuns, liveBotBlocked, RUN_ERRORS, RUN_STALE_SECONDS, runAudit, startAudit, type AuditRunView } from "@/lib/audit/run";
 import { clearEnqueuedJobs, enqueuedJobs, JOBS } from "@/lib/jobs";
 import { updateSiteSettings } from "@/lib/site-settings";
 import { monthKey } from "@/lib/usage/meter";
@@ -205,8 +205,30 @@ describe("running an audit", () => {
     const { site, owner } = await setup();
     await createCases(site.id, [input()]);
     const now = new Date("2026-12-23T10:00:00Z");
-    for (let i = 0; i < 10; i++) await started(site.id, owner.id, now);
+    for (let i = 0; i < 10; i++) {
+      const runId = await started(site.id, owner.id, now);
+      await db.update(auditRuns).set({ status: "done" }).where(eq(auditRuns.id, runId));
+    }
     expect(await startAudit(site.id, owner.id, { now })).toEqual({ error: "You can run 10 audits a day. Try again tomorrow." });
+  });
+
+  it("refuses a second run while one is in progress, but not after it finished or went stale", async () => {
+    const { site, owner } = await setup();
+    await createCases(site.id, [input()]);
+    const now = new Date();
+    const first = await started(site.id, owner.id, now);
+    expect(await startAudit(site.id, owner.id, { now })).toEqual({ error: RUN_ERRORS.inProgress });
+    await db.update(auditRuns).set({ status: "running", startedAt: now }).where(eq(auditRuns.id, first));
+    expect(await startAudit(site.id, owner.id, { now })).toEqual({ error: RUN_ERRORS.inProgress });
+    expect(await db.select().from(auditRuns)).toHaveLength(1);
+    expect(enqueuedJobs()).toHaveLength(1);
+
+    // Stale: its job is long gone, so it doesn't hold the site up.
+    const later = new Date(now.getTime() + (RUN_STALE_SECONDS + 1) * 1000);
+    const second = await started(site.id, owner.id, later);
+    await db.update(auditRuns).set({ status: "done" }).where(eq(auditRuns.id, second));
+    await started(site.id, owner.id, later);
+    expect(await db.select().from(auditRuns)).toHaveLength(3);
   });
 
   it("refuses a site with no active questions", async () => {
@@ -295,9 +317,17 @@ describe("running an audit", () => {
     const { site, owner } = await setup();
     await createCases(site.id, [input()]);
     const created = new Date("2026-12-23T10:00:00Z");
-    const stuck = await started(site.id, owner.id, created);
-    const running = await started(site.id, owner.id, new Date("2026-12-23T10:01:00Z"));
-    await db.update(auditRuns).set({ status: "running" }).where(eq(auditRuns.id, running));
+    const run = (status: "queued" | "running", createdAt: Date) => ({
+      siteId: site.id,
+      startedBy: owner.id,
+      status,
+      settings: { answerStyle: "sales", personality: "friendly", personalityNotes: "", guardrails: "", chatModel: "m", sourceWeight: 0 } as never,
+      createdAt,
+    });
+    const [{ id: stuck }, { id: running }] = await db
+      .insert(auditRuns)
+      .values([run("queued", created), run("running", new Date("2026-12-23T10:01:00Z"))])
+      .returning({ id: auditRuns.id });
 
     let runs = await latestRuns(site.id, { now: new Date(created.getTime() + 1799_000) });
     expect(runs.current).toMatchObject({ id: running, status: "running" });

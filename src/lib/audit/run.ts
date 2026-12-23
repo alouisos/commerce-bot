@@ -1,7 +1,7 @@
 // An answer audit run: every active test case asked through the real visitor answer path with the levers
 // as they were when the run was started, each answer graded by the reviewer, and the results saved. The
 // cost goes to usage_events only (kind "audit"), never to the visitor bot's or the owner's monthly budget.
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, auditResults, auditRuns, sites, type Account, type Site } from "@/db/schema";
 import type { TokenUsage } from "@/lib/ai/pricing";
@@ -26,6 +26,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const RUN_ERRORS = {
   noCases: "Add at least one question first.",
   rate: `You can run ${RUNS_PER_DAY} audits a day. Try again tomorrow.`,
+  inProgress: "A run is already in progress.",
 } as const;
 
 export type AuditRun = typeof auditRuns.$inferSelect;
@@ -55,12 +56,31 @@ export async function startAudit(
   if (auditBlocked(account, now)) return { error: AUDIT_ERRORS.blocked };
   const cases = await listCases(siteId);
   if (cases.length === 0) return { error: RUN_ERRORS.noCases };
-  if (!(await hit(`audit:site:${siteId}`, RUNS_PER_DAY, 86_400, now))) return { error: RUN_ERRORS.rate };
 
-  const [run] = await db
-    .insert(auditRuns)
-    .values({ siteId, startedBy: userId, status: "queued", settings: snapshotLevers(site), total: cases.length, createdAt: now })
-    .returning({ id: auditRuns.id });
+  const started = await db.transaction(async (tx) => {
+    // Lock the site row so two starts at once can't both find no run in progress.
+    await tx.select({ id: sites.id }).from(sites).where(eq(sites.id, siteId)).for("update");
+    const [busy] = await tx
+      .select({ id: auditRuns.id })
+      .from(auditRuns)
+      .where(
+        and(
+          eq(auditRuns.siteId, siteId),
+          inArray(auditRuns.status, ["queued", "running"]),
+          freshSince(new Date(now.getTime() - RUN_STALE_SECONDS * 1000)),
+        ),
+      )
+      .limit(1);
+    if (busy) return { error: RUN_ERRORS.inProgress };
+    if (!(await hit(`audit:site:${siteId}`, RUNS_PER_DAY, 86_400, now))) return { error: RUN_ERRORS.rate };
+    const [inserted] = await tx
+      .insert(auditRuns)
+      .values({ siteId, startedBy: userId, status: "queued", settings: snapshotLevers(site), total: cases.length, createdAt: now })
+      .returning({ id: auditRuns.id });
+    return inserted;
+  });
+  if ("error" in started) return started;
+  const run = started;
   // Keep the newest runs only; their results go with them (on delete cascade).
   const kept = db
     .select({ id: auditRuns.id })
@@ -284,6 +304,14 @@ function staleSince(cutoff: Date) {
   return or(
     and(isNotNull(auditRuns.startedAt), lt(auditRuns.startedAt, cutoff)),
     and(isNull(auditRuns.startedAt), lt(auditRuns.createdAt, cutoff)),
+  );
+}
+
+/** Runs still within their job's time, by the same measure. */
+function freshSince(cutoff: Date) {
+  return or(
+    and(isNotNull(auditRuns.startedAt), gte(auditRuns.startedAt, cutoff)),
+    and(isNull(auditRuns.startedAt), gte(auditRuns.createdAt, cutoff)),
   );
 }
 
