@@ -155,7 +155,7 @@ describe("booking form", () => {
     const full: WidgetConfig = { ...cfg, proactivity: "active", emailCapture: true };
     const tracker = { summary: () => ({ intent: "browsing", confidence: 1 }) } as never;
     vi.useFakeTimers();
-    sessionStorage.setItem("cc_cid", "c1");
+    sessionStorage.setItem("concierge.cid", "c1");
     render(<App config={full} apiBase={API} siteKey="pk_test" store={sessionStorage} tracker={tracker} />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
