@@ -67,7 +67,7 @@ const CLINIC = {
 const VISITOR = {
   en: {
     subject: (clinic: string) => `We've received your appointment request - ${clinic}`,
-    hello: (name: string) => `Hello ${name},`,
+    hello: "Hello,",
     received: "We've received your appointment request. Our team will call you soon to arrange a time.",
     notConfirmed: "This is a request, not a confirmed appointment: your appointment is arranged when we call you.",
     contact: "Our contact details:",
@@ -78,7 +78,7 @@ const VISITOR = {
   },
   el: {
     subject: (clinic: string) => `Λάβαμε το αίτημα ραντεβού σας - ${clinic}`,
-    hello: (name: string) => `Γεια σας ${name},`,
+    hello: "Γεια σας,",
     received: "Λάβαμε το αίτημά σας για ραντεβού. Η ομάδα μας θα σας καλέσει σύντομα για να κανονίσουμε την ώρα.",
     notConfirmed:
       "Πρόκειται για αίτημα και δεν είναι επιβεβαιωμένο ραντεβού: το ραντεβού κλείνει όταν σας καλέσουμε.",
@@ -117,7 +117,7 @@ export function visitorEmail(site: BookingEmailSite, booking: BookingEmailBookin
   const clinicName = stripControl(site.name);
   const address = site.clinicAddress.trim();
   const text = [
-    v.hello(booking.name),
+    v.hello,
     "",
     v.received,
     "",

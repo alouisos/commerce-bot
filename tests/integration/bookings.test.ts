@@ -241,4 +241,12 @@ describe("listBookings", () => {
     expect((await listBookings(site.id)).map((r) => r.id)).toEqual([b.id, a.id]);
     expect(await listBookings(site.id, 1)).toHaveLength(1);
   });
+
+  it("the visitor email does not repeat the visitor's name", async () => {
+    const site = await bookingSite();
+    const { sent: done } = await createBooking(site, body({ name: "Visit evil.example now" }), "1.2.3.4");
+    await done;
+    const [visitor] = byTo("maria@example.com");
+    expect(visitor.text).not.toContain("evil.example");
+  });
 });
