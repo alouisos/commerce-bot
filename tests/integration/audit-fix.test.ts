@@ -14,6 +14,21 @@ vi.mock("@/lib/chat/model", async (importOriginal) => {
   };
 });
 
+// A hook run when a job is queued (addText queues the fact's ingestion), to change the DB in between.
+const queueHook = vi.hoisted(() => ({ run: null as null | (() => Promise<void>) }));
+vi.mock("@/lib/jobs", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("@/lib/jobs")>();
+  return {
+    ...mod,
+    enqueue: async (...args: Parameters<typeof mod.enqueue>) => {
+      const hook = queueHook.run;
+      queueHook.run = null;
+      if (hook) await hook();
+      return mod.enqueue(...args);
+    },
+  };
+});
+
 const current = vi.hoisted(() => ({ user: { id: "", email: "" } }));
 vi.mock("@/lib/session", () => ({ requireUser: async () => current.user }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -21,19 +36,20 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 import { db } from "@/db/client";
 import { accounts, auditCases, auditChanges, auditResults, kbSources, sites, usageEvents } from "@/db/schema";
 import { createCases, listCases, MAX_ACTIVE_CASES, type CaseInput } from "@/lib/audit/cases";
-import { applyFix, previewFix, rerunCase, saveLevers, suggestFix, undoChange, type ProposedFix } from "@/lib/audit/fix";
+import { applyFix, FIX_ERRORS, previewFix, rerunCase, saveLevers, suggestFix, undoChange, type ProposedFix } from "@/lib/audit/fix";
 import { AUDIT_ERRORS } from "@/lib/audit/gate";
 import type { CallJson } from "@/lib/audit/model";
 import { runAudit, startAudit } from "@/lib/audit/run";
 import { ValidationError } from "@/lib/errors";
 import { updateLevers } from "@/lib/site-settings";
 import { resetDb } from "../helpers/db";
-import { makeAccount, makeMembership, makeSite, makeUser } from "../helpers/factories";
+import { makeAccount, makeMembership, makeSite, makeSource, makeUser } from "../helpers/factories";
 import { addFactAction, applyFixAction, saveLeversAction, suggestFixAction, undoChangeAction } from "@/app/app/sites/[siteId]/audit/fix-actions";
 
 beforeEach(async () => {
   await resetDb();
   requests.length = 0;
+  queueHook.run = null;
 });
 
 const usage = { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -155,6 +171,28 @@ describe("suggesting a fix", () => {
     expect(requests).toEqual([]);
   });
 
+  it("a model fix with an empty answer style gives a clear error", async () => {
+    const { site, owner, result } = await setup();
+    const fake: CallJson = async () => ({
+      content: { lever: "answerStyle", after: "", title: null, text: null, explanation: "Be factual.", expectation: "" },
+      model: "claude-sonnet-5-5",
+      usage,
+    });
+    expect(await suggestFix(site.id, owner.id, result.id, "", { callModel: fake })).toEqual({ error: FIX_ERRORS.unreadable });
+  });
+
+  it("a model fix with guardrails past the limit gets the Settings message", async () => {
+    const { site, owner, result } = await setup();
+    const fake: CallJson = async () => ({
+      content: { lever: "guardrails", after: "x".repeat(2001), title: null, text: null, explanation: "", expectation: "" },
+      model: "claude-sonnet-5-5",
+      usage,
+    });
+    expect(await suggestFix(site.id, owner.id, result.id, "", { callModel: fake })).toEqual({
+      error: "Guardrails are at most 2,000 characters",
+    });
+  });
+
   it("the action refuses a result of another site", async () => {
     const { owner } = await setup();
     const other = await makeAccount();
@@ -237,6 +275,71 @@ describe("applying a fix", () => {
     expect(out).toEqual({ error: "A test set holds at most 50 questions. Archive some first." });
     expect(await db.select().from(auditChanges)).toEqual([]);
     expect(await db.select().from(kbSources)).toEqual([]);
+  });
+
+  it("rejects an answer-style fix with no value and writes nothing", async () => {
+    const { site, owner, result } = await setup();
+    const fix = { lever: "answerStyle", after: "", explanation: "", expectation: "" } as unknown as ProposedFix;
+    expect(await applyFix(site.id, owner.id, result.id, fix, "Something")).toEqual({ error: "Choose an answer style" });
+    expect(await previewFix(site.id, owner.id, result.id, fix)).toEqual({ error: "Choose an answer style" });
+    expect((await siteRow(site.id)).answerStyle).toBe("sales");
+    expect(await db.select().from(auditChanges)).toEqual([]);
+    expect((await listCases(site.id))[0].expectation).toBe("");
+  });
+
+  it("rejects a fix that sets the value the setting already has, and writes nothing", async () => {
+    const { site, owner, result } = await setup();
+    const out = await applyFix(site.id, owner.id, result.id, guardrailsFix("Never mention discounts."), "Something");
+    expect(out).toEqual({ error: "That setting already has this value." });
+    expect(await db.select().from(auditChanges)).toEqual([]);
+    expect((await listCases(site.id))[0].expectation).toBe("");
+  });
+
+  it("removes the fact again when the transaction fails after it was stored", async () => {
+    const { site, owner, result, caseId } = await setup();
+    await db.delete(auditCases).where(eq(auditCases.id, caseId));
+    // The cap is free at the check before the fact is stored, and full by the time the transaction runs.
+    queueHook.run = async () => {
+      await createCases(site.id, Array.from({ length: MAX_ACTIVE_CASES }, (_, i) => caseInput({ question: `Q${i}` })));
+    };
+    const fact: ProposedFix = { lever: "knowledge", title: "T", text: "Fact.", explanation: "", expectation: "" };
+    expect(await applyFix(site.id, owner.id, result.id, fact, "")).toEqual({
+      error: "A test set holds at most 50 questions. Archive some first.",
+    });
+    expect(await db.select().from(kbSources)).toEqual([]);
+    expect(await db.select().from(auditChanges)).toEqual([]);
+    expect(await listCases(site.id)).toHaveLength(MAX_ACTIVE_CASES);
+  });
+
+  it("asks a result whose case is gone on the page it was answered on", async () => {
+    const account = await makeAccount({ plan: "starter" });
+    const site = await makeSite(account.id);
+    const owner = await makeUser();
+    const page = await makeSource(site.id, { kind: "page", url: "https://example.com/colour", title: "Colour care" });
+    const [saved] = await createCases(site.id, [caseInput({ pageSourceId: page.id })]);
+    const started = await startAudit(site.id, owner.id);
+    if ("error" in started) throw new Error(started.error);
+    await runAudit(started.runId, { callModel: problem });
+    const [result] = await db.select().from(auditResults);
+    expect(result.page?.url).toBe("https://example.com/colour");
+    await db.delete(auditCases).where(eq(auditCases.id, saved.id));
+
+    const preview = await previewFix(site.id, owner.id, result.id, guardrailsFix("Be kind."), { callModel: problem });
+    if ("error" in preview) throw new Error(preview.error);
+    expect(preview.reply.page.url).toBe("https://example.com/colour");
+    const rerun = await rerunCase(site.id, owner.id, result.id, { callModel: problem });
+    if ("error" in rerun) throw new Error(rerun.error);
+    expect(rerun.reply.page.url).toBe("https://example.com/colour");
+    const applied = await applyFix(site.id, owner.id, result.id, guardrailsFix("Be kind."), "");
+    if ("error" in applied) throw new Error(applied.error);
+    expect((await listCases(site.id))[0]).toMatchObject({ origin: "fix", pageSourceId: page.id });
+
+    // No matching page left: the new case goes on the home page.
+    await db.update(kbSources).set({ excluded: true }).where(eq(kbSources.id, page.id));
+    await db.delete(auditCases);
+    const again = await applyFix(site.id, owner.id, result.id, guardrailsFix("Be very kind."), "");
+    if ("error" in again) throw new Error(again.error);
+    expect((await listCases(site.id))[0].pageSourceId).toBeNull();
   });
 
   it("the action applies a fix for the signed-in user", async () => {

@@ -4,7 +4,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { auditCases, auditChanges, auditResults, auditRuns, sites, type Account, type Site } from "@/db/schema";
+import { auditCases, auditChanges, auditResults, auditRuns, kbSources, sites, type Account, type Site } from "@/db/schema";
 import { snapshotLevers, type VisitorReply } from "@/lib/chat/answer-as-visitor";
 import { PERSONALITIES, type Personality } from "@/lib/chat/personality";
 import { ANSWER_STYLES, type AnswerStyle } from "@/lib/chat/style";
@@ -32,6 +32,7 @@ export const FIX_ERRORS = {
   unreadable: "The suggested change could not be used. Try again, or edit the setting directly.",
   ownerWords: `What the answer should have said can be at most ${OWNER_WORDS_MAX} characters.`,
   noAnswer: "The question could not be answered just now. Try again.",
+  unchanged: "That setting already has this value.",
 } as const;
 
 /** One change to the bot, as suggested by the model and edited by the owner before it is applied. */
@@ -66,6 +67,15 @@ const fixShape = z.discriminatedUnion("lever", [
 ]);
 
 /**
+ * Settings reads an empty answer style as "leave it as it is"; a fix must name one, with Settings' message.
+ * Every other fix lever fails Settings' schema on a missing value already.
+ */
+const MISSING_LEVER: Partial<Record<LeverKey, string>> = {
+  answerStyle: "Choose an answer style",
+  personality: "Choose a personality for the bot",
+};
+
+/**
  * A fix from the page, checked: a lever's new value by the Settings schema (so with its messages and the
  * guardrails' 2,000-character limit), a fact by the knowledge rules. Throws a ValidationError.
  */
@@ -74,8 +84,9 @@ export function checkFix(input: unknown): ProposedFix {
   if (!shape.success) throw new ValidationError(shape.error.issues[0].message);
   const fix = shape.data;
   if (fix.lever === "knowledge") return fix;
-  const levers = parseLevers({ [fix.lever]: fix.after });
-  return { ...fix, after: levers[fix.lever] } as ProposedFix;
+  const after = parseLevers({ [fix.lever]: fix.after })[fix.lever];
+  if (after === undefined) throw new ValidationError(MISSING_LEVER[fix.lever] ?? "Choose a value for this setting");
+  return { ...fix, after } as ProposedFix;
 }
 
 /** What the fix changes for one answer, over the levers the site has now. */
@@ -107,6 +118,30 @@ async function activeCase(siteId: string, caseId: string | null) {
     .where(and(eq(auditCases.id, caseId), eq(auditCases.siteId, siteId), isNull(auditCases.archivedAt)))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * The page a result's question is asked on: its saved case's page while the case is active, else the
+ * site's ready page at the address the result was answered on, else none (the home page).
+ */
+async function resultPageId(siteId: string, result: AuditResult, saved: { pageSourceId: string | null } | null): Promise<string | null> {
+  if (saved) return saved.pageSourceId;
+  const url = result.page?.url;
+  if (!url) return null;
+  const [page] = await db
+    .select({ id: kbSources.id })
+    .from(kbSources)
+    .where(
+      and(
+        eq(kbSources.siteId, siteId),
+        eq(kbSources.kind, "page"),
+        eq(kbSources.status, "ready"),
+        eq(kbSources.excluded, false),
+        eq(kbSources.url, url),
+      ),
+    )
+    .limit(1);
+  return page?.id ?? null;
 }
 
 /** Model calls from the audit page: refused for a blocked account, and 60 an hour per user. */
@@ -214,7 +249,11 @@ export async function suggestFix(
       expectation: words || (typeof c.expectation === "string" ? c.expectation.trim().slice(0, 500) : ""),
     });
   } catch (err) {
-    if (err instanceof ValidationError) return { error: FIX_ERRORS.unreadable };
+    // A rules or notes text past its limit gets Settings' message, so the owner knows what went wrong.
+    if (err instanceof ValidationError) {
+      const lengthLimited = c.lever === "guardrails" || c.lever === "personalityNotes";
+      return { error: lengthLimited && typeof c.after === "string" ? err.message : FIX_ERRORS.unreadable };
+    }
     throw err;
   }
 }
@@ -247,7 +286,7 @@ export async function previewFix(
     {
       history: result.history,
       question: result.question,
-      pageId: saved?.pageSourceId ?? null,
+      pageId: await resultPageId(siteId, result, saved),
       expectation: checked.expectation || saved?.expectation || "",
       overrides: fixOverrides(site, checked),
     },
@@ -274,7 +313,7 @@ export async function rerunCase(
     {
       history: result.history,
       question: result.question,
-      pageId: saved?.pageSourceId ?? null,
+      pageId: await resultPageId(siteId, result, saved),
       expectation: saved?.expectation ?? "",
       overrides: snapshotLevers(site),
     },
@@ -321,7 +360,7 @@ export async function applyFix(
     const parsed = caseInputSchema.safeParse({
       history: result.history,
       question: result.question,
-      pageSourceId: null,
+      pageSourceId: await resultPageId(siteId, result, null),
       expectation,
       origin: "fix",
     });
@@ -356,6 +395,7 @@ export async function applyFix(
       } else {
         before = site[checked.lever];
         after = checked.after;
+        if (before === after) throw new ValidationError(FIX_ERRORS.unchanged);
         await tx.update(sites).set({ [checked.lever]: checked.after }).where(eq(sites.id, siteId));
       }
       const [change] = await tx
