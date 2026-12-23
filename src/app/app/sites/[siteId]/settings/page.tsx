@@ -8,6 +8,7 @@ import { planStatus } from "@/lib/plans";
 import { ownerAiBlocked } from "@/lib/usage/meter";
 import { getStoreConnectionSummary } from "@/lib/sales/connections";
 import { loadSite } from "../load-site";
+import { BookingForm } from "./booking-form";
 import { BuyerEmailsForm } from "./buyer-emails-form";
 import { DeleteSiteForm } from "./delete-site-form";
 import { emailLogoUrl } from "@/lib/email/render";
@@ -52,11 +53,26 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
     <div className="flex flex-col gap-4">
       <h2 className="text-2xl">Settings</h2>
       <div className="settings">
-        <SettingsNav domainStatus={site.sendingDomain ? site.sendingDomainStatus : "none"} store={store?.status ?? null} />
+        <SettingsNav booking={site.purpose === "booking"} domainStatus={site.sendingDomain ? site.sendingDomainStatus : "none"} store={store?.status ?? null} />
         <div className="settings-main">
+          <div className="settings-cluster">
+            <BookingForm
+              siteId={site.id}
+              initial={{
+                purpose: site.purpose,
+                bookingsEmail: site.bookingsEmail ?? "",
+                clinicPhone: site.clinicPhone,
+                clinicAddress: site.clinicAddress,
+                clinicWebsite: site.clinicWebsite ?? "",
+                privacyUrl: site.privacyUrl ?? "",
+              }}
+            />
+          </div>
           <div className="settings-cluster">
             <SiteDetailsForm siteId={site.id} name={site.name} baseUrl={site.baseUrl} />
           </div>
+          {site.purpose !== "booking" && (
+            <>
           <div className="settings-cluster">
             {/* Remount on a URL change: its allowed-origins field is uncontrolled and the origins were re-derived. */}
             <SettingsForm
@@ -119,6 +135,8 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
           <div className="settings-cluster">
             <StoreConnection siteId={site.id} defaultUrl={new URL(site.baseUrl).origin} summary={store} />
           </div>
+            </>
+          )}
           <div className="settings-cluster">
             <DeleteSiteForm siteId={site.id} name={site.name} />
           </div>

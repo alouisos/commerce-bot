@@ -57,4 +57,15 @@ describe("signItems", () => {
     expect(r.back).toEqual({ href: "/app", label: "Admin app" });
     expect(r.ownerLink).toBe(false);
   });
+
+  it("booking sites show Bookings and hide the shop-only sections", () => {
+    const r = signItems("app", "/app/sites/abc/bookings", false, "booking");
+    expect(r.groups.map((g) => g.label)).toEqual(["Overview", "Bookings", "Conversations", "Leads", "Settings", "Install"]);
+    expect(r.groups.find((g) => g.current)).toEqual({ href: "/app/sites/abc/bookings", label: "Bookings", current: true });
+  });
+
+  it("assistant sites have no Bookings sign", () => {
+    expect(signItems("app", "/app/sites/abc", false, "assistant").groups.map((g) => g.label)).not.toContain("Bookings");
+    expect(signItems("app", "/app/sites/abc", false).groups.map((g) => g.label)).not.toContain("Bookings");
+  });
 });

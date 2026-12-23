@@ -106,6 +106,58 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
   await clearPromptCache(siteId);
 }
 
+const optionalUrl = z
+  .string()
+  .trim()
+  .max(500, "Web addresses are at most 500 characters")
+  .refine((v) => {
+    if (v === "") return true;
+    try {
+      const u = new URL(v);
+      return u.protocol === "http:" || u.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "Enter a web address starting with http:// or https://");
+
+export const bookingSettingsSchema = z.object({
+  purpose: z.enum(["assistant", "booking"], { error: "Choose what the widget does" }),
+  bookingsEmail: z
+    .string()
+    .trim()
+    .max(320, "The email address is too long")
+    .refine((v) => v === "" || z.email().safeParse(v).success, "Enter a valid email address for appointment requests"),
+  clinicPhone: z.string().trim().max(40, "The phone number is at most 40 characters"),
+  clinicAddress: z.string().trim().max(300, "The address is at most 300 characters"),
+  clinicWebsite: optionalUrl,
+  privacyUrl: optionalUrl,
+});
+
+export type BookingSettingsInput = z.infer<typeof bookingSettingsSchema>;
+
+/** Saves the widget's purpose and the clinic contact details. Never touches the assistant's own settings. */
+export async function updateBookingSettings(siteId: string, input: unknown): Promise<void> {
+  const parsed = bookingSettingsSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues.map((i) => i.message).join("; "));
+  }
+  const s = parsed.data;
+  if (s.purpose === "booking" && s.clinicPhone === "") {
+    throw new ValidationError("Add the clinic's phone number before turning on booking mode.");
+  }
+  await db
+    .update(sites)
+    .set({
+      purpose: s.purpose,
+      bookingsEmail: s.bookingsEmail === "" ? null : s.bookingsEmail.toLowerCase(),
+      clinicPhone: s.clinicPhone,
+      clinicAddress: s.clinicAddress,
+      clinicWebsite: s.clinicWebsite === "" ? null : s.clinicWebsite,
+      privacyUrl: s.privacyUrl === "" ? null : s.privacyUrl,
+    })
+    .where(eq(sites.id, siteId));
+}
+
 /** The settings an answer audit shows and can change: the "levers" of an answer. */
 export const LEVER_KEYS = ["guardrails", "personality", "personalityNotes", "answerStyle", "chatModel"] as const;
 export type LeverKey = (typeof LEVER_KEYS)[number];

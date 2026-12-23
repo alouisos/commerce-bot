@@ -186,7 +186,16 @@ describe("settings page", () => {
     const html = renderToStaticMarkup(await SettingsPage({ params: Promise.resolve({ siteId: site.id }) } as never));
     expect(html).toContain('aria-label="Settings sections"');
     const links = [...html.matchAll(/<a href="#([a-z-]+)"/g)].map((m) => m[1]);
-    expect(links).toEqual(["website", "widget", "button-image", "email", "sending-domain", "buyer-emails", "sales-tracking", "delete"]);
+    expect(links).toEqual(["bookings", "website", "widget", "button-image", "email", "sending-domain", "buyer-emails", "sales-tracking", "delete"]);
+    for (const id of links) expect(html).toContain(`<section id="${id}"`);
+  });
+
+  it("a booking site shows only the appointment, website and delete cards", async () => {
+    const { site } = await setup();
+    await db.update(sites).set({ purpose: "booking", clinicPhone: "+30 210 123 4567" }).where(eq(sites.id, site.id));
+    const html = renderToStaticMarkup(await SettingsPage({ params: Promise.resolve({ siteId: site.id }) } as never));
+    const links = [...html.matchAll(/<a href="#([a-z-]+)"/g)].map((m) => m[1]);
+    expect(links).toEqual(["bookings", "website", "delete"]);
     for (const id of links) expect(html).toContain(`<section id="${id}"`);
   });
 });

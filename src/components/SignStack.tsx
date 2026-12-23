@@ -11,11 +11,11 @@ import { signItems } from "./sign-stack-items";
  * The main navigation: a vertical stack of signboards, the current section lit. Becomes a
  * horizontally scrolling strip on narrow screens. `foot` holds account controls (sign out).
  */
-export function SignStack({ area, foot, isOwner = false }: { area: "app" | "owner"; foot?: ReactNode; isOwner?: boolean }) {
+export function SignStack({ area, foot, isOwner = false, bookingSiteIds = [] }: { area: "app" | "owner"; foot?: ReactNode; isOwner?: boolean; bookingSiteIds?: string[] }) {
   const path = usePathname() ?? "";
   const strip = useRef<HTMLDivElement>(null);
   const siteId = area === "app" ? /^\/app\/sites\/([^/]+)/.exec(path)?.[1] : undefined;
-  const { label, groups, back, ownerLink } = signItems(area, path, isOwner);
+  const { label, groups, back, ownerLink } = signItems(area, path, isOwner, siteId && bookingSiteIds.includes(siteId) ? "booking" : "assistant");
 
   // On the phone strip, bring the lit sign into view without moving the page.
   useEffect(() => {

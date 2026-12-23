@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { accounts } from "@/db/schema";
 import { db } from "@/db/client";
@@ -30,6 +31,7 @@ const SEQUENCE: Record<string, string> = {
 export default async function BuyersPage({ params, searchParams }: PageProps<"/app/sites/[siteId]/buyers">) {
   const { siteId } = await params;
   const site = await loadSite(siteId);
+  if (site.purpose === "booking") redirect(`/app/sites/${site.id}/bookings`);
   const sp = await searchParams;
   const [account] = await db.select().from(accounts).where(eq(accounts.id, site.accountId));
   const paused = site.buyerEmails !== "off" && !!account && (await ownerAiBlocked(account));
