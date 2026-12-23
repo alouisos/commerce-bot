@@ -259,7 +259,7 @@ export function Panel({
         }}
       >
         <div class="scroll">
-          <BookingForm booking={config.booking} onSubmit={onBooking} />
+          <BookingForm booking={config.booking} intro={config.greeting.message} onSubmit={onBooking} />
         </div>
       </div>
     ) : null;
@@ -302,8 +302,8 @@ export function Panel({
         onClick={isSheet ? onSheetTap : undefined}
       >
         <div class="title">
-          <h2 id="cc-title">{config.botName}</h2>
-          {sheet === "mini" && (
+          <h2 id="cc-title">{bookingMode && config.booking ? config.booking.clinicName : config.botName}</h2>
+          {sheet === "mini" && !bookingMode && (
             <p class="sheet-preview" data-testid="sheet-preview">
               {preview}
             </p>

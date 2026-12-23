@@ -335,7 +335,9 @@ export function App({
   const book = useCallback(
     async (v: { name: string; email: string; phone: string; bestTime: string }) => {
       const { sid } = getSession(store);
-      await sendBooking(apiBase, { key: siteKey, sid, ...v, language: config.language, ...withTest(testKey) });
+      // The language of the form's copy (Greek or English), so the confirmation email matches what they read.
+      const language = config.language === "el" ? "el" : "en";
+      await sendBooking(apiBase, { key: siteKey, sid, ...v, language, ...withTest(testKey) });
     },
     [apiBase, siteKey, store, config.language, testKey],
   );

@@ -29,7 +29,15 @@ const booking: BookingConfig = {
     invalidPhone: "Enter a valid phone number",
   },
 };
-const cfg: WidgetConfig = { ...config, language: "el", booking, proactivity: "off", emailCapture: false };
+// As the server sends it: the greeting is the site's own for the language, or the form's intro.
+const cfg: WidgetConfig = {
+  ...config,
+  language: "el",
+  greeting: { message: "Request an appointment", imageUrl: null },
+  booking,
+  proactivity: "off",
+  emailCapture: false,
+};
 
 type Call = { url: URL; init?: RequestInit };
 function stub(status = 201, hold?: Promise<void>) {
@@ -160,7 +168,7 @@ describe("booking form", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(screen.queryByText("Hi, ask me anything")).toBeNull();
+    expect(screen.queryByText("Request an appointment")).toBeNull();
     fireEvent.click(screen.getByLabelText("Open chat"));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
@@ -186,5 +194,56 @@ describe("booking form", () => {
     await openForm();
     const name = screen.getByLabelText(/Full name/);
     expect((name.getRootNode() as Document).activeElement).toBe(name);
+  });
+
+  it("shows the site's greeting for the language as the intro", async () => {
+    stub();
+    const greeted: WidgetConfig = { ...cfg, greeting: { message: "Welcome to Smile! Leave your details.", imageUrl: null } };
+    render(<App config={greeted} apiBase={API} siteKey="pk_test" store={sessionStorage} />);
+    await openForm();
+    expect(screen.getByText("Welcome to Smile! Leave your details.")).toBeTruthy();
+    expect(screen.queryByText("Request an appointment")).toBeNull();
+  });
+
+  it("falls back to the form's intro when the greeting is empty", async () => {
+    stub();
+    render(<App config={{ ...cfg, greeting: { message: "", imageUrl: null } }} apiBase={API} siteKey="pk_test" store={sessionStorage} />);
+    await openForm();
+    expect(screen.getByText("Request an appointment")).toBeTruthy();
+  });
+
+  it("sends English for a language without booking copy, so the email matches the form", async () => {
+    const calls = stub();
+    render(<App config={{ ...cfg, language: "de" }} apiBase={API} siteKey="pk_test" store={sessionStorage} />);
+    await openForm();
+    fill();
+    submit();
+    fireEvent.click(await screen.findByRole("button", { name: "Send request" }));
+    await screen.findByText("Thanks, we received your request.");
+    const post = calls.find((c) => c.url.pathname.endsWith("/booking"))!;
+    expect(JSON.parse(String(post.init?.body)).language).toBe("en");
+  });
+
+  it("titles the panel with the clinic's name, not the bot's", async () => {
+    stub();
+    render(<App config={cfg} apiBase={API} siteKey="pk_test" store={sessionStorage} />);
+    await openForm();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Smile Clinic");
+    expect(screen.queryByText(config.botName)).toBeNull();
+  });
+
+  it("on a phone, the bar shows no 'continue our conversation' preview", async () => {
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("479"), media: q, addEventListener() {}, removeEventListener() {} }));
+    stub();
+    render(<App config={cfg} apiBase={API} siteKey="pk_test" store={sessionStorage} />);
+    await openForm();
+    const dialog = screen.getByRole("dialog");
+    const grabber = dialog.querySelector<HTMLButtonElement>(".grabber")!;
+    fireEvent.keyDown(grabber, { key: "ArrowDown" });
+    fireEvent.keyDown(grabber, { key: "ArrowDown" });
+    expect(dialog.dataset.sheet).toBe("mini");
+    expect(screen.queryByTestId("sheet-preview")).toBeNull();
+    expect(screen.queryByText(config.strings.continueChat)).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Smile Clinic");
   });
 });

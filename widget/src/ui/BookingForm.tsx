@@ -14,9 +14,12 @@ type Step = "form" | "review" | "sending" | "done";
 
 export function BookingForm({
   booking,
+  intro,
   onSubmit,
 }: {
   booking: BookingConfig;
+  /** The site's greeting for the visitor's language; the form's own intro when empty. */
+  intro?: string;
   onSubmit: (v: BookingValues) => Promise<void>;
 }) {
   const { strings: s } = booking;
@@ -133,7 +136,7 @@ export function BookingForm({
 
   return (
     <form class="booking" ref={formRef} onSubmit={review}>
-      <p class="booking-intro">{s.intro}</p>
+      <p class="booking-intro">{intro?.trim() ? intro : s.intro}</p>
       <label>
         {s.name}
         <input ref={nameRef} type="text" name="name" autoComplete="name" required maxLength={100} value={v.name} onInput={set("name")} />
