@@ -32,6 +32,7 @@ export const FIX_ERRORS = {
   unreadable: "The suggested change could not be used. Try again, or edit the setting directly.",
   ownerWords: `What the answer should have said can be at most ${OWNER_WORDS_MAX} characters.`,
   noAnswer: "The question could not be answered just now. Try again.",
+  unreachable: AUDIT_ERRORS.unreachable,
   unchanged: "That setting already has this value.",
 } as const;
 
@@ -166,6 +167,15 @@ export const FIX_SCHEMA = {
   },
 } as const;
 
+const FIX_LEVERS = FIX_SCHEMA.properties.lever.enum;
+
+/** The model's lever matched to a known one whatever its case ("Guardrails"), else null. */
+function fixLever(value: unknown): (typeof FIX_LEVERS)[number] | null {
+  if (typeof value !== "string") return null;
+  const key = value.trim().toLowerCase();
+  return FIX_LEVERS.find((l) => l.toLowerCase() === key) ?? null;
+}
+
 export function fixSystem(): string {
   return `You help a shop owner fix one answer their website chatbot gave. The owner is not technical, so write in plain, everyday language.
 
@@ -233,15 +243,21 @@ export async function suggestFix(
   const refused = await modelGate(account, userId, now);
   if (refused) return refused;
 
-  const reply = await (opts.callModel ?? defaultCallJson)(fixSystem(), fixInput(site, result, words), FIX_SCHEMA);
+  let reply;
+  try {
+    reply = await (opts.callModel ?? defaultCallJson)(fixSystem(), fixInput(site, result, words), FIX_SCHEMA);
+  } catch (err) {
+    // Overloaded, rate limited or timed out: no reply, so nothing to meter.
+    console.error("audit fix: model call failed", { siteId, resultId }, err);
+    return { error: FIX_ERRORS.unreachable };
+  }
   await recordAuditUsage({ accountId: account.id, siteId, model: reply.model, usage: reply.usage, now });
 
   const c = reply.content as Record<string, unknown> | null;
   if (!c || typeof c !== "object") return { error: FIX_ERRORS.unreadable };
+  const lever = fixLever(c.lever);
   const candidate =
-    c.lever === "knowledge"
-      ? { lever: c.lever, title: c.title, text: c.text }
-      : { lever: c.lever, after: c.after };
+    lever === "knowledge" ? { lever, title: c.title, text: c.text } : { lever: lever ?? c.lever, after: c.after };
   try {
     return checkFix({
       ...candidate,
@@ -251,7 +267,7 @@ export async function suggestFix(
   } catch (err) {
     // A rules or notes text past its limit gets Settings' message, so the owner knows what went wrong.
     if (err instanceof ValidationError) {
-      const lengthLimited = c.lever === "guardrails" || c.lever === "personalityNotes";
+      const lengthLimited = lever === "guardrails" || lever === "personalityNotes";
       return { error: lengthLimited && typeof c.after === "string" ? err.message : FIX_ERRORS.unreadable };
     }
     throw err;

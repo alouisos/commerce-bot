@@ -193,6 +193,36 @@ describe("suggesting a fix", () => {
     });
   });
 
+  it("a model that can't be reached gives an error, and no usage is recorded", async () => {
+    const { site, owner, result } = await setup();
+    const before = (await db.select().from(usageEvents)).length;
+    const down: CallJson = async () => {
+      throw Object.assign(new Error("overloaded"), { status: 529 });
+    };
+    expect(await suggestFix(site.id, owner.id, result.id, "", { callModel: down })).toEqual({ error: FIX_ERRORS.unreachable });
+    expect(await db.select().from(usageEvents)).toHaveLength(before);
+  });
+
+  it("reads a lever named with capitals", async () => {
+    const { site, owner, result } = await setup();
+    const fake: CallJson = async () => ({
+      content: { lever: "AnswerStyle", after: "factual", title: null, text: null, explanation: "Be careful.", expectation: "" },
+      model: "claude-sonnet-5-5",
+      usage,
+    });
+    expect(await suggestFix(site.id, owner.id, result.id, "", { callModel: fake })).toMatchObject({ lever: "answerStyle", after: "factual" });
+    const fact: CallJson = async () => ({
+      content: { lever: "KNOWLEDGE", after: null, title: "Colour", text: "Only for coloured hair.", explanation: "", expectation: "" },
+      model: "claude-sonnet-5-5",
+      usage,
+    });
+    expect(await suggestFix(site.id, owner.id, result.id, "", { callModel: fact })).toMatchObject({
+      lever: "knowledge",
+      title: "Colour",
+      text: "Only for coloured hair.",
+    });
+  });
+
   it("the action refuses a result of another site", async () => {
     const { owner } = await setup();
     const other = await makeAccount();
@@ -340,6 +370,18 @@ describe("applying a fix", () => {
     const again = await applyFix(site.id, owner.id, result.id, guardrailsFix("Be very kind."), "");
     if ("error" in again) throw new Error(again.error);
     expect((await listCases(site.id))[0].pageSourceId).toBeNull();
+  });
+
+  it("a knowledge fix past the plan's storage limit is an error, not a crash, and writes nothing", async () => {
+    const { site, owner, result } = await setup();
+    await makeSource(site.id, { bytes: Math.round(99.99 * 1024 * 1024) });
+    const fact: ProposedFix = { lever: "knowledge", title: "T", text: "F".repeat(20_000), explanation: "", expectation: "" };
+    expect(await applyFixAction(site.id, result.id, fact, "")).toEqual({ error: "Storage limit reached for your plan" });
+    expect(await addFactAction(site.id, { title: "T", text: "F".repeat(20_000) })).toEqual({
+      error: "Storage limit reached for your plan",
+    });
+    expect(await db.select().from(auditChanges)).toEqual([]);
+    expect(await db.select().from(kbSources)).toHaveLength(1);
   });
 
   it("the action applies a fix for the signed-in user", async () => {

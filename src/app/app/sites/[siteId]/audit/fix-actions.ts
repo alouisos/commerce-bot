@@ -12,18 +12,23 @@ import {
   type FixPreview,
   type ProposedFix,
 } from "@/lib/audit/fix";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { NotFoundError, PlanLimitError, ValidationError } from "@/lib/errors";
 import type { LeversInput } from "@/lib/site-settings";
 import { authorizeSite } from "./authorize";
 
 type Failure = { error: string };
 
-/** A validation or not-found error becomes the message for the page; anything else is a real failure. */
+/**
+ * A validation, plan-limit (a fact past the storage limit) or not-found error becomes the message for the
+ * page; anything else is a real failure.
+ */
 async function guarded<T>(fn: () => Promise<T | Failure>): Promise<T | Failure> {
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof ValidationError || err instanceof NotFoundError) return { error: err.message };
+    if (err instanceof ValidationError || err instanceof PlanLimitError || err instanceof NotFoundError) {
+      return { error: err.message };
+    }
     throw err;
   }
 }
