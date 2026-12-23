@@ -15,6 +15,7 @@ export async function applyRetention(now: Date = new Date()): Promise<{
   conversations: number;
   impressions: number;
   leads: number;
+  bookings: number;
   emails: number;
   contacts: number;
   sales: number;
@@ -38,6 +39,10 @@ export async function applyRetention(now: Date = new Date()): Promise<{
       AND NOT (l.source = 'consent' AND EXISTS (
         SELECT 1 FROM contacts k
         WHERE k.site_id = l.site_id AND k.email = lower(l.email) AND k.status = 'subscribed'))`);
+  // Appointment requests follow the leads schedule.
+  const bookings = await deleted(sql`
+    DELETE FROM bookings b USING sites s
+    WHERE b.site_id = s.id AND b.created_at < ${cutoff}`);
   const emails = await deleted(sql`
     DELETE FROM email_messages e USING sites s
     WHERE e.site_id = s.id AND e.created_at < ${cutoff}`);
@@ -74,5 +79,5 @@ export async function applyRetention(now: Date = new Date()): Promise<{
   await db.execute(sql`DELETE FROM email_sends WHERE sent_at < ${at} - interval '90 days'`);
   // Rate-limit counters only matter for their window (at most a day).
   await db.execute(sql`DELETE FROM rate_limits WHERE window_start < ${at} - interval '2 days'`);
-  return { conversations, impressions, leads, emails, contacts, sales, buyerOrders, buyers };
+  return { conversations, impressions, leads, bookings, emails, contacts, sales, buyerOrders, buyers };
 }

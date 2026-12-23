@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { eq, or, isNull, lt, and, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { siteGreetings, sites, type Account, type Site } from "@/db/schema";
-import { COPY, copyFor, fillSite } from "@/lib/copy/defaults";
+import { COPY, bookingCopyFor, copyFor, fillSite } from "@/lib/copy/defaults";
 import { canOfferEmail } from "@/lib/email/domain";
 import { atConversationLimit } from "@/lib/usage/levels";
 import { env } from "@/lib/env";
@@ -60,14 +60,18 @@ export async function buildWidgetConfig(
   const quota = await getQuota(site.account, now);
   const mode = aiBlocked(quota) ? "fallback" : "ai";
 
-  const message = greetings.find((g) => g.language.toLowerCase() === language)?.message ?? defaultGreeting;
+  const isBooking = site.purpose === "booking";
+  const bookingStrings = isBooking ? bookingCopyFor(language) : null;
+  const message =
+    greetings.find((g) => g.language.toLowerCase() === language)?.message ??
+    (bookingStrings ? bookingStrings.intro : defaultGreeting);
   const iconUrl = site.greetingImageKey
     ? `${appBaseUrl()}/api/widget/greeting-image?key=${encodeURIComponent(site.publicKey)}&v=${greetingImageVersion(site.greetingImageKey)}`
     : null;
 
   // This month's conversations are used up: keep answering, but no suggestions. (Email offers follow
   // canOfferEmail, which also needs a verified sending domain and stops when the emails are used up.)
-  const proactivity = (await atConversationLimit(site.account, now)) ? "off" : site.proactivity;
+  const proactivity = isBooking || (await atConversationLimit(site.account, now)) ? "off" : site.proactivity;
   return {
     botName: site.botName,
     accentColor: site.accentColor,
@@ -80,9 +84,12 @@ export async function buildWidgetConfig(
     mode,
     proactivity,
     // Back-off doesn't apply in the owner's test tab.
-    pausedKinds: proactivity === "off" || testMode ? [] : await pausedKinds(site.id, now),
-    emailCapture: await canOfferEmail(site, site.account, now),
+    pausedKinds: isBooking || proactivity === "off" || testMode ? [] : await pausedKinds(site.id, now),
+    emailCapture: isBooking ? false : await canOfferEmail(site, site.account, now),
     consentMode: site.consentMode,
     testMode,
+    booking: bookingStrings
+      ? { strings: bookingStrings, clinicName: site.name, clinicPhone: site.clinicPhone, privacyUrl: site.privacyUrl }
+      : null,
   };
 }

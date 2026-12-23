@@ -108,6 +108,7 @@ export async function draftDueBuyerEmails(now: Date, callModel?: CallModel): Pro
         isNull(accounts.removedAt),
         ne(sites.buyerEmails, "off"),
         eq(sites.sendingDomainStatus, "verified"),
+        eq(sites.purpose, "assistant"),
         hasStore(),
         // Nothing of this buyer waiting to go out, and step 2 never before step 1 of the same order.
         sql`not exists (select 1 from buyer_emails o where o.buyer_id = ${buyerEmails.buyerId} and o.status in ('draft', 'approved', 'sending'))`,
@@ -205,6 +206,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     row.buyer.status !== "subscribed" ||
     row.account.removedAt ||
     row.site.buyerEmails === "off" ||
+    row.site.purpose !== "assistant" ||
     !row.store ||
     !isFresh(row.order.orderedAt, row.site.buyerEmailsSince, now) ||
     (await isSuppressed(row.site.id, row.buyer.email)) ||

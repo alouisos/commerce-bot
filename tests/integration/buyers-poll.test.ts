@@ -69,6 +69,14 @@ describe("pollOrders", () => {
     expect(await db.select().from(buyers)).toHaveLength(0);
   });
 
+  it("never polls a site in booking mode", async () => {
+    await setup({ buyerEmails: "approval", buyerEmailsSince: since, purpose: "booking", clinicPhone: "+30 210 123 4567" });
+    let called = 0;
+    expect(await pollOrders(now, { list: async () => (called++, ret([order(1)])), urls })).toBe(0);
+    expect(called).toBe(0);
+    expect(await db.select().from(buyers)).toHaveLength(0);
+  });
+
   it("asks for orders after buyerEmailsSince and imports none from before it", async () => {
     await setup();
     const asked: Date[] = [];

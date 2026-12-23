@@ -23,6 +23,7 @@ async function guarded<T>(siteId: string, fn: () => Promise<T>): Promise<T> {
 function refresh(siteId: string) {
   revalidatePath(`/app/sites/${siteId}/emails`);
   revalidatePath(`/app/sites/${siteId}/leads`);
+  revalidatePath(`/app/sites/${siteId}/bookings`);
 }
 
 async function withState(siteId: string, fn: () => Promise<void>): Promise<EmailActionState> {

@@ -18,6 +18,11 @@ export type WidgetSite = Site & { account: Account };
 /** The widget's per-visit session id (random, from sessionStorage); shared by every widget endpoint. */
 export const sidSchema = z.string().regex(/^[A-Za-z0-9_-]{8,100}$/);
 
+/** Booking sites take appointment requests only: the assistant endpoints refuse them. */
+export function assertAssistant(site: Pick<Site, "purpose">): void {
+  if (site.purpose === "booking") throw new WidgetError(409, "This site takes appointment requests only");
+}
+
 export async function resolveWidgetRequest(
   req: Request,
   key: string | null,

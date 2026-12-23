@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts } from "@/db/schema";
@@ -12,6 +13,7 @@ export default async function AskPage({ params }: PageProps<"/app/sites/[siteId]
   const { siteId } = await params;
   // requireUser + requireSiteAccess (404 otherwise), checked here and not only in the layout.
   const site = await loadSite(siteId);
+  if (site.purpose === "booking") redirect(`/app/sites/${site.id}/bookings`);
   const [account] = await db.select().from(accounts).where(eq(accounts.id, site.accountId)).limit(1);
   const blocked = account ? await ownerAiBlocked(account) : false;
 

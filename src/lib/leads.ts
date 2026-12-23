@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { leads, memberships, user, type Lead } from "@/db/schema";
 import { sendEmail } from "@/lib/email";
@@ -23,6 +23,17 @@ export async function ownerEmails(accountId: string): Promise<string[]> {
     .innerJoin(user, eq(user.id, memberships.userId))
     .where(and(eq(memberships.accountId, accountId), eq(memberships.role, "owner")));
   return rows.map((r) => r.email);
+}
+
+/** Whether the address belongs to a user with a membership (any role) in the account; compared lowercased. */
+export async function isAccountMemberEmail(accountId: string, email: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: memberships.userId })
+    .from(memberships)
+    .innerJoin(user, eq(user.id, memberships.userId))
+    .where(and(eq(memberships.accountId, accountId), sql`lower(${user.email}) = ${email.trim().toLowerCase()}`))
+    .limit(1);
+  return !!row;
 }
 
 /** Emails the account's owners about a new lead. Rejects on failure; callers decide how to handle that. */

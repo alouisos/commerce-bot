@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { StoredMessage, WidgetConfig } from "../../../src/shared/widget-protocol";
-import { fetchConversation, sendChat, sendLead, sendSubscribe } from "../api";
+import { fetchConversation, sendBooking, sendChat, sendLead, sendSubscribe } from "../api";
 import { onColor } from "../color";
 import { consentReplies } from "../consent-timing";
 import { collectPageContext } from "../page-context";
@@ -100,8 +100,10 @@ export function App({
 
   // In a test tab the greeting doesn't hold suggestions back: a suggestion takes its place.
   // The chat holds them back while open, even as the bar on a phone: one thing at a time.
+  // Booking mode has no suggestions: without a tracker the prompt loop never runs.
+  const bookingMode = config.booking !== null && config.booking !== undefined;
   const prompts = usePrompts({
-    tracker,
+    tracker: bookingMode ? undefined : tracker,
     config,
     apiBase,
     siteKey,
@@ -146,13 +148,14 @@ export function App({
 
   // Teaser: once per session (on every page load in a test tab), 1.5 s after load.
   useEffect(() => {
+    if (bookingMode) return;
     if (!testMode && hasTeased(store)) return;
     const t = setTimeout(() => {
       markTeased(store);
       setTeaser(true);
     }, TEASER_DELAY_MS);
     return () => clearTimeout(t);
-  }, [store, testMode]);
+  }, [store, testMode, bookingMode]);
 
   useEffect(() => {
     if (testMode && prompts.offer) setTeaser(false);
@@ -194,6 +197,7 @@ export function App({
     restoredRef.current = true;
     const { sid, cid } = getSession(store);
     cidRef.current = cid;
+    if (bookingMode) return;
     if (forcedFallback) {
       setMessages([{ id: nextId(), role: "bot", content: strings.fallback, images: [] }]);
       return;
@@ -210,7 +214,7 @@ export function App({
     return () => {
       cancelled = true;
     };
-  }, [open, store, apiBase, siteKey, forcedFallback, strings.fallback]);
+  }, [open, store, apiBase, siteKey, forcedFallback, strings.fallback, bookingMode]);
 
   const send = useCallback(
     async (text: string, promptId: string | null = null) => {
@@ -297,7 +301,7 @@ export function App({
   const intent = tracker?.summary().intent ?? null;
   // A test tab asks after the first reply; it still needs a site that can send email.
   const offerConsent =
-    config.emailCapture && !fallback && consent !== "closed" && botReplies >= (testMode ? 1 : consentReplies(intent));
+    !bookingMode && config.emailCapture && !fallback && consent !== "closed" && botReplies >= (testMode ? 1 : consentReplies(intent));
   const consentYes = useCallback(
     async (email: string) => {
       markConsentAsked(store);
@@ -328,13 +332,23 @@ export function App({
     setConsent("closed");
   }, [store, testMode, silence]);
 
+  const book = useCallback(
+    async (v: { name: string; email: string; phone: string; bestTime: string }) => {
+      const { sid } = getSession(store);
+      // The language of the form's copy (Greek or English), so the confirmation email matches what they read.
+      const language = config.language === "el" ? "el" : "en";
+      await sendBooking(apiBase, { key: siteKey, sid, ...v, language, ...withTest(testKey) });
+    },
+    [apiBase, siteKey, store, config.language, testKey],
+  );
+
   const exitTest = useCallback(() => {
     clearTestKey(store);
     reload();
   }, [store, reload]);
 
   // At most one bubble, in this order; each animates in and out (presence.ts).
-  const bubble: Bubble | null = open
+  const bubble: Bubble | null = open || bookingMode
     ? null
     : teaser
       ? { kind: "greeting" }
@@ -405,6 +419,7 @@ export function App({
           onFollowLink={() => markReopen(store)}
           onClose={closePanel}
           onExitTest={testMode ? exitTest : null}
+          onBooking={config.booking ? book : null}
           consent={offerConsent ? { done: consent === "thanks", onYes: consentYes, onNo: consentNo } : null}
         />
       )}

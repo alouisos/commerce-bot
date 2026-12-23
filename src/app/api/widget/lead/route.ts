@@ -1,9 +1,10 @@
 import { createLead } from "@/lib/widget/lead";
-import { clientIp, json, preflight, resolveWidgetRequest, withWidgetErrors } from "@/lib/widget/guard";
+import { assertAssistant, clientIp, json, preflight, resolveWidgetRequest, withWidgetErrors } from "@/lib/widget/guard";
 
 export const POST = withWidgetErrors(async (req) => {
   const key = new URL(req.url).searchParams.get("key");
   const { site, origin } = await resolveWidgetRequest(req, key);
+  assertAssistant(site);
   let body: unknown;
   try {
     body = await req.json();

@@ -39,6 +39,7 @@ export const config: WidgetConfig = {
   emailCapture: false,
   consentMode: "auto",
   testMode: false,
+  booking: null,
 };
 
 export function sseBody(events: ChatEvent[]): ReadableStream<Uint8Array> {

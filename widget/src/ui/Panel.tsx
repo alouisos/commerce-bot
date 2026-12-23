@@ -3,6 +3,7 @@ import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LIMITS, type WidgetConfig, type WidgetImage } from "../../../src/shared/widget-protocol";
 import { renderMessage } from "../render";
+import { BookingForm, type BookingValues } from "./BookingForm";
 import { ConsentCard } from "./ConsentCard";
 import { FallbackForm } from "./FallbackForm";
 import { growSheet, previewText, shrinkSheet, type Sheet } from "./sheet";
@@ -49,6 +50,7 @@ export function Panel({
   onFollowLink,
   onClose,
   onExitTest,
+  onBooking,
   consent,
   leaving = false,
   sheet = null,
@@ -69,6 +71,8 @@ export function Panel({
   onClose: () => void;
   /** Set in the owner's test tab: shows the TEST MODE tag and an Exit button. */
   onExitTest?: (() => void) | null;
+  /** Booking mode: sends the appointment request (the panel shows the form instead of the chat). */
+  onBooking?: ((v: BookingValues) => Promise<void>) | null;
   /** The email offer, when it should be shown. */
   consent?: { done: boolean; onYes: (email: string) => Promise<void>; onNo: () => void } | null;
   /** Closed and playing its exit animation: hidden from assistive tech and not interactive. */
@@ -105,7 +109,8 @@ export function Panel({
       panelRef.current?.focus();
       return;
     }
-    const el = textareaRef.current ?? panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
+    const el =
+      textareaRef.current ?? panelRef.current?.querySelector<HTMLElement>(".booking input") ?? panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
     el?.focus();
     // Focus moves on opening only, not when the sheet changes height.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -243,6 +248,22 @@ export function Panel({
     onSend(text);
   }
 
+  const bookingMode = Boolean(config.booking && onBooking);
+  const bookingBody =
+    config.booking && onBooking ? (
+      <div
+        class="scroll-wrap"
+        onFocusIn={() => {
+          // Typing on a phone brings up the keyboard: give the form the whole screen.
+          if (sheet && sheet !== "full") onSheet?.("full");
+        }}
+      >
+        <div class="scroll">
+          <BookingForm booking={config.booking} intro={config.greeting.message} onSubmit={onBooking} />
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div
       class={`panel${isSheet ? " sheet" : ""}${leaving ? " leaving" : ""}`}
@@ -281,8 +302,8 @@ export function Panel({
         onClick={isSheet ? onSheetTap : undefined}
       >
         <div class="title">
-          <h2 id="cc-title">{config.botName}</h2>
-          {sheet === "mini" && (
+          <h2 id="cc-title">{bookingMode && config.booking ? config.booking.clinicName : config.botName}</h2>
+          {sheet === "mini" && !bookingMode && (
             <p class="sheet-preview" data-testid="sheet-preview">
               {preview}
             </p>
@@ -300,6 +321,8 @@ export function Panel({
           <span aria-hidden="true">×</span>
         </button>
       </div>
+      {bookingBody ?? (
+      <>
       <div class="scroll-wrap">
       <div
         class="scroll"
@@ -353,8 +376,10 @@ export function Panel({
         </button>
       )}
       </div>
-      {consent && !fallback && <ConsentCard strings={strings} {...consent} />}
-      {fallback ? (
+      </>
+      )}
+      {!bookingMode && consent && !fallback && <ConsentCard strings={strings} {...consent} />}
+      {bookingMode ? null : fallback ? (
         <FallbackForm strings={strings} onSubmit={onLead} />
       ) : (
         <div class="composer">
@@ -383,7 +408,7 @@ export function Panel({
         </div>
       )}
       {/* The AI note: visible from the moment the chat opens (AI Act transparency), under the message box. */}
-      <p class="disclosure">{strings.disclosure}</p>
+      {!config.booking && <p class="disclosure">{strings.disclosure}</p>}
       {config.showBadge && (
         <div class="badge">
           <a href={apiBase} target="_blank" rel="noopener noreferrer">

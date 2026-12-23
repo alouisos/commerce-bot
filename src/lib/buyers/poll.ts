@@ -83,7 +83,7 @@ export async function pollOrders(now: Date = new Date(), opts: Deps = {}): Promi
     .from(sites)
     .innerJoin(accounts, eq(accounts.id, sites.accountId))
     .innerJoin(storeConnections, eq(storeConnections.siteId, sites.id))
-    .where(and(ne(sites.buyerEmails, "off"), isNull(accounts.removedAt), inArray(storeConnections.status, ["connected", "failing"])));
+    .where(and(ne(sites.buyerEmails, "off"), eq(sites.purpose, "assistant"), isNull(accounts.removedAt), inArray(storeConnections.status, ["connected", "failing"])));
   const created: string[] = [];
   for (const r of rows) {
     if (!r.since) continue;

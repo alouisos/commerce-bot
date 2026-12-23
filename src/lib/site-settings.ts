@@ -7,6 +7,7 @@ import { PERSONALITIES, PERSONALITY_NOTES_MAX } from "@/lib/chat/personality";
 import { ANSWER_STYLES } from "@/lib/chat/style";
 import { ValidationError } from "@/lib/errors";
 import { imageSize, sniffImageType } from "@/lib/files";
+import { isAccountMemberEmail } from "@/lib/leads";
 import { planStatus } from "@/lib/plans";
 import { clearPromptCache } from "@/lib/prompts/cache";
 import { emailLogoKey, getStorage, greetingImageKey } from "@/lib/storage";
@@ -104,6 +105,68 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
   // (suggestions are written from the same knowledge and labelled context); suggestions written under the old
   // ones are dropped.
   await clearPromptCache(siteId);
+}
+
+const optionalUrl = z
+  .string()
+  .trim()
+  .max(500, "Web addresses are at most 500 characters")
+  .refine((v) => {
+    if (v === "") return true;
+    try {
+      const u = new URL(v);
+      return u.protocol === "http:" || u.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "Enter a web address starting with http:// or https://");
+
+export const bookingSettingsSchema = z.object({
+  purpose: z.enum(["assistant", "booking"], { error: "Choose what the widget does" }),
+  bookingsEmail: z
+    .string()
+    .trim()
+    .max(320, "The email address is too long")
+    .refine((v) => v === "" || z.email().safeParse(v).success, "Enter a valid email address for appointment requests"),
+  clinicPhone: z.string().trim().max(40, "The phone number is at most 40 characters"),
+  clinicAddress: z.string().trim().max(300, "The address is at most 300 characters"),
+  clinicWebsite: optionalUrl,
+  privacyUrl: optionalUrl,
+});
+
+export type BookingSettingsInput = z.infer<typeof bookingSettingsSchema>;
+
+/** Saves the widget's purpose and the clinic contact details. Never touches the assistant's own settings. */
+export async function updateBookingSettings(siteId: string, input: unknown): Promise<void> {
+  const parsed = bookingSettingsSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ValidationError(parsed.error.issues.map((i) => i.message).join("; "));
+  }
+  const s = parsed.data;
+  if (s.purpose === "booking" && s.clinicPhone === "") {
+    throw new ValidationError("Add the clinic's phone number before turning on booking mode.");
+  }
+  // Only a member of the account may receive requests and be the visitor's Reply-To: the site owner can't
+  // point the platform's emails at an arbitrary address.
+  if (s.bookingsEmail !== "") {
+    const [site] = await db.select({ accountId: sites.accountId }).from(sites).where(eq(sites.id, siteId));
+    if (!site || !(await isAccountMemberEmail(site.accountId, s.bookingsEmail))) {
+      throw new ValidationError(
+        "The bookings email must belong to a member of this account. Invite the person first, then use their email.",
+      );
+    }
+  }
+  await db
+    .update(sites)
+    .set({
+      purpose: s.purpose,
+      bookingsEmail: s.bookingsEmail === "" ? null : s.bookingsEmail.toLowerCase(),
+      clinicPhone: s.clinicPhone,
+      clinicAddress: s.clinicAddress,
+      clinicWebsite: s.clinicWebsite === "" ? null : s.clinicWebsite,
+      privacyUrl: s.privacyUrl === "" ? null : s.privacyUrl,
+    })
+    .where(eq(sites.id, siteId));
 }
 
 /** The settings an answer audit shows and can change: the "levers" of an answer. */

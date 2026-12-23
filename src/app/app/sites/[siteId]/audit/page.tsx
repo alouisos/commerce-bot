@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import { kbSources } from "@/db/schema";
@@ -65,6 +66,7 @@ export default async function AuditPage({ params }: PageProps<"/app/sites/[siteI
   const { siteId } = await params;
   // requireUser + requireSiteAccess (404 otherwise), checked here and not only in the layout.
   const site = await loadSite(siteId);
+  if (site.purpose === "booking") redirect(`/app/sites/${site.id}/bookings`);
   const [{ account }, cases, runs, paused, changes, pages] = await Promise.all([
     siteWithAccount(site.id),
     listCases(site.id),

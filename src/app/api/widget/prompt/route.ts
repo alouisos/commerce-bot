@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { offerPrompt } from "@/lib/prompts/offer";
 import { hit } from "@/lib/usage/rate-limit";
-import { clientIp, corsHeaders, json, preflight, resolveWidgetRequest, sidSchema, WidgetError, withWidgetErrors } from "@/lib/widget/guard";
+import { assertAssistant, clientIp, corsHeaders, json, preflight, resolveWidgetRequest, sidSchema, WidgetError, withWidgetErrors } from "@/lib/widget/guard";
 import { INTENTS, pageSchema, testKeySchema } from "@/lib/widget/schemas";
 import { isValidTestKey } from "@/lib/widget/test-mode";
 import { REQUESTS_PER_VISIT } from "@/shared/prompt-rules";
@@ -28,6 +28,7 @@ function perVisit(level: Proactivity): number {
 export const POST = withWidgetErrors(async (req) => {
   const key = new URL(req.url).searchParams.get("key");
   const { site, origin } = await resolveWidgetRequest(req, key);
+  assertAssistant(site);
   let body: unknown;
   try {
     body = await req.json();

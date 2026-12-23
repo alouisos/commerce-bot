@@ -349,3 +349,18 @@ describe("emailTick: removed customers", () => {
     expect((await messagesOf(contact.id))[0].status).toBe("skipped");
   });
 });
+
+describe("emailTick: booking sites", () => {
+  it("neither drafts nor sends follow-ups for a site in booking mode", async () => {
+    const { site, contact } = await setup({ plan: "growth", mode: "automatic" });
+    await db.update(sites).set({ purpose: "booking", clinicPhone: "+30 210 123 4567" }).where(eq(sites.id, site.id));
+    expect(await tick(at(3 * H))).toEqual({ drafted: 0, sent: 0, skipped: 0 });
+    expect(modelCalls).toBe(0);
+    expect(await messagesOf(contact.id)).toHaveLength(0);
+    // An email approved before the switch is skipped, not sent.
+    await db.insert(emailMessages).values({ siteId: contact.siteId, contactId: contact.id, step: 1, status: "approved", subject: "s", body: "b", language: "en", scheduledFor: at(H) });
+    expect(await tick(at(3 * H))).toEqual({ drafted: 0, sent: 0, skipped: 1 });
+    expect(sent).toHaveLength(0);
+    expect((await messagesOf(contact.id))[0].status).toBe("skipped");
+  });
+});

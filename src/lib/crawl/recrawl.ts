@@ -1,4 +1,4 @@
-import { eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, sites, type Site } from "@/db/schema";
 import { CRAWL_MAX_SECONDS, enqueueCrawl } from "@/lib/jobs";
@@ -33,6 +33,6 @@ export async function weeklyRecrawl(): Promise<void> {
     .select({ id: sites.id })
     .from(sites)
     .innerJoin(accounts, eq(accounts.id, sites.accountId))
-    .where(isNull(accounts.removedAt));
+    .where(and(isNull(accounts.removedAt), eq(sites.purpose, "assistant")));
   for (const s of all) await enqueueCrawl(s.id);
 }

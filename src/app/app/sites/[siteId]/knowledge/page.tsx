@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { asc, desc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -91,6 +92,7 @@ export default async function KnowledgePage({
   const { siteId } = await params;
   const { tab } = await searchParams;
   const site = await loadSite(siteId);
+  if (site.purpose === "booking") redirect(`/app/sites/${site.id}/bookings`);
   const pagesTab = tab === "pages";
   const all = await db
     .select()

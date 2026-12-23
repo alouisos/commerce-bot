@@ -1,4 +1,5 @@
 import type {
+  BookingRequest,
   ChatEvent,
   ChatRequest,
   LeadRequest,
@@ -60,6 +61,16 @@ export async function sendLead(apiBase: string, req: LeadRequest): Promise<void>
     body: JSON.stringify(req),
   });
   if (!res.ok) throw new Error(`lead ${res.status}`);
+}
+
+/** Throws on a non-2xx response or network failure. */
+export async function sendBooking(apiBase: string, req: BookingRequest): Promise<void> {
+  const res = await fetch(url(apiBase, "booking", { key: req.key }), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(req),
+  });
+  if (!res.ok) throw new Error(`booking ${res.status}`);
 }
 
 export async function sendSubscribe(apiBase: string, req: SubscribeRequest): Promise<void> {
