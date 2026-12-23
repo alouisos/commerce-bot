@@ -190,13 +190,20 @@ describe("settings page", () => {
     for (const id of links) expect(html).toContain(`<section id="${id}"`);
   });
 
-  it("a booking site shows only the appointment, website and delete cards", async () => {
+  it("a booking site keeps the greetings, privacy and delete cards and drops the AI and shop-email ones", async () => {
     const { site } = await setup();
     await db.update(sites).set({ purpose: "booking", clinicPhone: "+30 210 123 4567" }).where(eq(sites.id, site.id));
     const html = renderToStaticMarkup(await SettingsPage({ params: Promise.resolve({ siteId: site.id }) } as never));
     const links = [...html.matchAll(/<a href="#([a-z-]+)"/g)].map((m) => m[1]);
-    expect(links).toEqual(["bookings", "website", "delete"]);
+    expect(links).toEqual(["bookings", "website", "widget", "button-image", "email", "delete"]);
     for (const id of links) expect(html).toContain(`<section id="${id}"`);
+    expect(html).toContain("Greeting message per language");
+    expect(html).toContain('name="retentionMonths"');
+    expect(html).toContain('name="consentMode"');
+    // The AI controls are hidden, not removed, so saving leaves their values alone.
+    expect(html).toMatch(/<div hidden="">\s*<div class="settings-group">\s*<h4>Behaviour/);
+    expect(html).not.toContain('id="sending-domain"');
+    expect(html).not.toContain('id="buyer-emails"');
   });
 });
 

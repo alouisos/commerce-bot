@@ -49,7 +49,8 @@ const PROACTIVITY = [
   },
 ] as const;
 
-export function SettingsForm({ siteId, initial }: { siteId: string; initial: Initial }) {
+/** `booking`: the AI controls are hidden (their values are still submitted, so a save leaves them as they are). */
+export function SettingsForm({ siteId, initial, booking = false }: { siteId: string; initial: Initial; booking?: boolean }) {
   const [state, action, pending] = useActionState<SettingsState, FormData>(saveSettingsAction.bind(null, siteId), {});
   const [rows, setRows] = useState(initial.greetings.map((g, i) => ({ ...g, id: i })));
   const [nextId, setNextId] = useState(rows.length);
@@ -58,7 +59,7 @@ export function SettingsForm({ siteId, initial }: { siteId: string; initial: Ini
   const { dirty, markDirty, formProps } = useDirty();
 
   return (
-    <SettingsCard id="widget" title="Chat widget">
+    <SettingsCard id="widget" title={booking ? "Widget and intro" : "Chat widget"}>
       <form
         action={action}
         {...formProps}
@@ -100,6 +101,7 @@ export function SettingsForm({ siteId, initial }: { siteId: string; initial: Ini
           </div>
         </div>
 
+        <div hidden={booking}>
         <div className="settings-group">
           <h4>Behaviour</h4>
           <fieldset>
@@ -239,6 +241,7 @@ export function SettingsForm({ siteId, initial }: { siteId: string; initial: Ini
               ))}
             </div>
           </fieldset>
+        </div>
         </div>
 
         <div className="settings-group">

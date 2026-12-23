@@ -47,6 +47,7 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
   const defaults = ["el", "en"].map((language) => ({ language, message: byLang.get(language) ?? "" }));
   const extra = rows.filter((r) => !["el", "en"].includes(r.language)).map((r) => ({ language: r.language, message: r.message }));
 
+  const isBooking = site.purpose === "booking";
   const paused = site.buyerEmails !== "off" && (await ownerAiBlocked(account));
 
   return (
@@ -71,13 +72,12 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
           <div className="settings-cluster">
             <SiteDetailsForm siteId={site.id} name={site.name} baseUrl={site.baseUrl} />
           </div>
-          {site.purpose !== "booking" && (
-            <>
           <div className="settings-cluster">
             {/* Remount on a URL change: its allowed-origins field is uncontrolled and the origins were re-derived. */}
             <SettingsForm
               key={site.baseUrl}
               siteId={site.id}
+              booking={isBooking}
               initial={{
                 botName: site.botName,
                 accentColor: site.accentColor,
@@ -103,6 +103,7 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
               siteName={site.name}
               canAutoSend={canAutoSend}
               domain={site.sendingDomain}
+              booking={isBooking}
               initial={{
                 emailMode: site.emailMode,
                 emailIntervalDays: site.emailIntervalDays,
@@ -114,28 +115,32 @@ export default async function SettingsPage({ params }: PageProps<"/app/sites/[si
                 emailAsk: site.emailAsk,
               }}
             />
-            <EmailBrandingForm
-              siteId={site.id}
-              logoUrl={site.emailLogoKey ? emailLogoUrl(site.id, site.emailLogoKey) : null}
-              postalAddress={site.postalAddress}
-              previewHtml={emailPreviewHtml(site)}
-            />
-            <SendingDomain
-              siteId={site.id}
-              domain={site.sendingDomain}
-              status={site.sendingDomainStatus}
-              suggested={registrableHost(site.baseUrl)}
-              fromLocal={site.emailFromLocal}
-              records={records}
-              dmarc={site.dmarcStatus}
-              pausedReason={site.emailPausedAt ? site.emailPauseReason : null}
-            />
-            <BuyerEmailsForm siteId={site.id} mode={site.buyerEmails} canAutoSend={canAutoSend} paused={paused} />
+            {!isBooking && (
+              <>
+                <EmailBrandingForm
+                  siteId={site.id}
+                  logoUrl={site.emailLogoKey ? emailLogoUrl(site.id, site.emailLogoKey) : null}
+                  postalAddress={site.postalAddress}
+                  previewHtml={emailPreviewHtml(site)}
+                />
+                <SendingDomain
+                  siteId={site.id}
+                  domain={site.sendingDomain}
+                  status={site.sendingDomainStatus}
+                  suggested={registrableHost(site.baseUrl)}
+                  fromLocal={site.emailFromLocal}
+                  records={records}
+                  dmarc={site.dmarcStatus}
+                  pausedReason={site.emailPausedAt ? site.emailPauseReason : null}
+                />
+                <BuyerEmailsForm siteId={site.id} mode={site.buyerEmails} canAutoSend={canAutoSend} paused={paused} />
+              </>
+            )}
           </div>
-          <div className="settings-cluster">
-            <StoreConnection siteId={site.id} defaultUrl={new URL(site.baseUrl).origin} summary={store} />
-          </div>
-            </>
+          {!isBooking && (
+            <div className="settings-cluster">
+              <StoreConnection siteId={site.id} defaultUrl={new URL(site.baseUrl).origin} summary={store} />
+            </div>
           )}
           <div className="settings-cluster">
             <DeleteSiteForm siteId={site.id} name={site.name} />

@@ -41,7 +41,10 @@ export function EmailSettingsForm({
   canAutoSend,
   domain,
   siteName,
+  booking = false,
 }: {
+  /** Booking site: only the privacy settings show; the follow-up email values are still submitted unchanged. */
+  booking?: boolean;
   siteId: string;
   initial: Initial;
   canAutoSend: boolean;
@@ -54,9 +57,9 @@ export function EmailSettingsForm({
   );
   const { dirty, formProps } = useDirty();
   return (
-    <SettingsCard id="email" title="Email & privacy">
+    <SettingsCard id="email" title={booking ? "Privacy" : "Email & privacy"}>
       <form action={action} {...formProps} className="settings-body">
-        <div className="settings-group">
+        <div className="settings-group" hidden={booking}>
           <h4>Follow-up emails</h4>
           <Choice
             type="checkbox"
@@ -139,7 +142,7 @@ export function EmailSettingsForm({
         <div className="settings-group">
           <h4>Privacy</h4>
           <div className="field">
-            <label htmlFor="retention-months">Keep conversations and email data for</label>
+            <label htmlFor="retention-months">{booking ? "Keep appointment requests and conversations for" : "Keep conversations and email data for"}</label>
             <select
               name="retentionMonths"
               id="retention-months"
@@ -174,7 +177,7 @@ export function EmailSettingsForm({
           </fieldset>
         </div>
 
-        <FormFooter label="Save email & privacy" pending={pending} state={state} savedText="Email & privacy settings saved." dirty={dirty} />
+        <FormFooter label={booking ? "Save privacy" : "Save email & privacy"} pending={pending} state={state} savedText={booking ? "Privacy settings saved." : "Email & privacy settings saved."} dirty={dirty} />
       </form>
     </SettingsCard>
   );

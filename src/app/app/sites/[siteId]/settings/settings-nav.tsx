@@ -3,11 +3,7 @@
 import { useEffect, useState } from "react";
 
 type Lamp = "ok" | "warn" | "crit";
-type Item = {
-  id: string;
-  label: string;
-  lamp?: { tone: Lamp; text: string } | null;
-};
+type Item = { id: string; label: string; lamp?: { tone: Lamp; text: string } | null };
 
 const DOMAIN_LAMP: Record<string, Item["lamp"]> = {
   pending: { tone: "warn", text: "waiting for DNS" },
@@ -16,17 +12,7 @@ const DOMAIN_LAMP: Record<string, Item["lamp"]> = {
 };
 
 /** Every card on the page, in order. */
-const IDS = [
-  "bookings",
-  "website",
-  "widget",
-  "button-image",
-  "email",
-  "sending-domain",
-  "buyer-emails",
-  "sales-tracking",
-  "delete",
-];
+const IDS = ["bookings", "website", "widget", "button-image", "email", "sending-domain", "buyer-emails", "sales-tracking", "delete"];
 
 /**
  * The settings page's own index: grouped links to each card. A rail beside the cards on wide screens
@@ -41,8 +27,7 @@ export function SettingsNav({
   domainStatus: "none" | "pending" | "verified" | "failed";
   store: "connected" | "failing" | null;
 }) {
-  type Group = { label: string; items: Item[] };
-  const groups: Group[] = [
+  const groups: { label: string; items: Item[] }[] = [
     {
       label: "Website",
       items: [
@@ -50,48 +35,36 @@ export function SettingsNav({
         { id: "website", label: "Name and address" },
       ],
     },
-    ...(booking
-      ? []
-      : ([
-          {
-            label: "Chat widget",
-            items: [
-              { id: "widget", label: "Bot and greetings" },
-              { id: "button-image", label: "Chat button image" },
-            ],
-          },
-          {
-            label: "Email",
-            items: [
-              { id: "email", label: "Email & privacy" },
-              {
-                id: "sending-domain",
-                label: "Sending domain",
-                lamp: DOMAIN_LAMP[domainStatus] ?? null,
-              },
-              { id: "buyer-emails", label: "Buyer emails" },
-            ],
-          },
-          {
-            label: "Store",
-            items: [
-              {
-                id: "sales-tracking",
-                label: "Sales tracking",
-                lamp:
-                  store === "connected"
-                    ? { tone: "ok", text: "connected" }
-                    : store === "failing"
-                      ? { tone: "crit", text: "failing" }
-                      : null,
-              },
-            ],
-          },
-        ] as Group[])),
     {
-      label: "Danger zone",
-      items: [{ id: "delete", label: "Delete website" }],
+      label: "Chat widget",
+      items: [
+        { id: "widget", label: booking ? "Widget and intro" : "Bot and greetings" },
+        { id: "button-image", label: "Chat button image" },
+      ],
     },
+    {
+      label: "Email",
+      items: [
+        { id: "email", label: booking ? "Privacy" : "Email & privacy" },
+        ...(booking
+          ? []
+          : [
+              { id: "sending-domain", label: "Sending domain", lamp: DOMAIN_LAMP[domainStatus] ?? null },
+              { id: "buyer-emails", label: "Buyer emails" },
+            ] as Item[]),
+      ],
+    },
+    ...(booking ? [] : [{
+      label: "Store",
+      items: [
+        {
+          id: "sales-tracking",
+          label: "Sales tracking",
+          lamp: store === "connected" ? { tone: "ok", text: "connected" } : store === "failing" ? { tone: "crit", text: "failing" } : null,
+        },
+      ],
+    } as { label: string; items: Item[] }]),
+    { label: "Danger zone", items: [{ id: "delete", label: "Delete website" }] },
   ];
   const [current, setCurrent] = useState<string | null>(null);
 
@@ -129,17 +102,11 @@ export function SettingsNav({
           <ul>
             {g.items.map((i) => (
               <li key={i.id}>
-                <a
-                  href={`#${i.id}`}
-                  aria-current={current === i.id ? "true" : undefined}
-                >
+                <a href={`#${i.id}`} aria-current={current === i.id ? "true" : undefined}>
                   <span>{i.label}</span>
                   {i.lamp && (
                     <>
-                      <span
-                        className={`lamp lamp-${i.lamp.tone}`}
-                        aria-hidden="true"
-                      />
+                      <span className={`lamp lamp-${i.lamp.tone}`} aria-hidden="true" />
                       <span className="sr-only">({i.lamp.text})</span>
                     </>
                   )}

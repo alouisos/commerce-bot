@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { relativeTime } from "@/lib/format";
 import { listBookings } from "@/lib/bookings/list";
 import { loadSite } from "../load-site";
@@ -12,6 +13,7 @@ export default async function BookingsPage({ params }: PageProps<"/app/sites/[si
   const { siteId } = await params;
   // requireUser + requireSiteAccess (404 otherwise), checked here and not only in the layout.
   const site = await loadSite(siteId);
+  if (site.purpose !== "booking") redirect(`/app/sites/${site.id}/overview`);
   const rows = await listBookings(site.id);
   const now = new Date();
 
