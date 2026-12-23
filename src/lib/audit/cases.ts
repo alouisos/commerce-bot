@@ -22,6 +22,9 @@ export const caseInputSchema = z.object({
     .max(MAX_HISTORY_TURNS, "A test question can carry at most 6 earlier messages.")
     .refine((turns) => turns.every((t, i) => t.role === (i % 2 === 0 ? "user" : "assistant")), {
       message: "Earlier messages must alternate, starting with the visitor.",
+    })
+    .refine((turns) => turns.length % 2 === 0, {
+      message: "Earlier messages must end with the bot's reply.",
     }),
   question: z
     .string()
@@ -84,9 +87,12 @@ export async function createCases(siteId: string, inputs: CaseInput[]): Promise<
     if (n + parsed.length > MAX_ACTIVE_CASES) {
       throw new ValidationError(CASE_CAP_ERROR);
     }
+    // One statement gives every row the same default time; stagger them so the batch keeps its order.
+    const [{ now }] = await tx.execute<{ now: Date }>(sql`select now() as now`);
+    const base = new Date(now).getTime();
     return tx
       .insert(auditCases)
-      .values(parsed.map((p) => ({ siteId, ...p })))
+      .values(parsed.map((p, i) => ({ siteId, ...p, createdAt: new Date(base + i) })))
       .returning();
   });
 }

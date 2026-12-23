@@ -50,6 +50,17 @@ describe("audit cases", () => {
     expect(caseInputSchema.safeParse(input({ expectation: "x".repeat(501) })).success).toBe(false);
   });
 
+  it("rejects earlier messages that end on a visitor turn", () => {
+    const odd = caseInputSchema.safeParse(input({ history: [{ role: "user", content: "a" }] }));
+    expect(odd.success).toBe(false);
+    if (!odd.success) expect(odd.error.issues[0].message).toBe("Earlier messages must end with the bot's reply.");
+    const three = caseInputSchema.safeParse(
+      input({ history: [{ role: "user", content: "a" }, { role: "assistant", content: "b" }, { role: "user", content: "c" }] }),
+    );
+    expect(three.success).toBe(false);
+    expect(caseInputSchema.safeParse(input({ history: [] })).success).toBe(true);
+  });
+
   it("rejects a 51st active case and saves none of the batch", async () => {
     const { site } = await setup();
     await createCases(site.id, Array.from({ length: 49 }, (_, i) => input({ question: `q${i}` })));
