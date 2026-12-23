@@ -20,6 +20,7 @@ describe("signItems", () => {
     expect(r.groups.map((g) => g.label)).toEqual([
       "Overview",
       "Ask",
+      "Audit",
       "Conversations",
       "Knowledge",
       "Leads",
@@ -29,6 +30,13 @@ describe("signItems", () => {
       "Install",
     ]);
     expect(r.groups.find((g) => g.current)).toEqual({ href: "/app/sites/abc/ask", label: "Ask", current: true });
+  });
+
+  it("nav lists Audit after Ask", () => {
+    const r = signItems("app", "/app/sites/abc/audit", false);
+    const labels = r.groups.map((g) => g.label);
+    expect(labels.indexOf("Audit")).toBe(labels.indexOf("Ask") + 1);
+    expect(r.groups.find((g) => g.current)).toEqual({ href: "/app/sites/abc/audit", label: "Audit", current: true });
   });
 
   it("lights Overview on the bare site path", () => {

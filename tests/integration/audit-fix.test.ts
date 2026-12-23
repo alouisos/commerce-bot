@@ -36,7 +36,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 import { db } from "@/db/client";
 import { accounts, auditCases, auditChanges, auditResults, kbSources, sites, usageEvents } from "@/db/schema";
 import { createCases, listCases, MAX_ACTIVE_CASES, type CaseInput } from "@/lib/audit/cases";
-import { applyFix, FIX_ERRORS, previewFix, rerunCase, saveLevers, suggestFix, undoChange, type ProposedFix } from "@/lib/audit/fix";
+import { applyFix, FIX_ERRORS, listChanges, previewFix, rerunCase, saveLevers, suggestFix, undoChange, type ProposedFix } from "@/lib/audit/fix";
 import { AUDIT_ERRORS } from "@/lib/audit/gate";
 import type { CallJson } from "@/lib/audit/model";
 import { runAudit, startAudit } from "@/lib/audit/run";
@@ -427,5 +427,24 @@ describe("editing levers directly", () => {
     expect(change).toMatchObject({ lever: "knowledge", after: { sourceId: source.id }, resultId: null, userId: owner.id });
     await undoChange(site.id, owner.id, change.id);
     expect(await db.select().from(kbSources)).toEqual([]);
+  });
+});
+
+describe("recent changes", () => {
+  it("listChanges returns the site's changes newest first, with undoneAt, up to the limit", async () => {
+    const { site, owner } = await setup();
+    const other = await makeSite((await makeAccount()).id);
+    const at = (min: number) => new Date(Date.UTC(2026, 11, 23, 10, min));
+    await db.insert(auditChanges).values([
+      { siteId: site.id, userId: owner.id, lever: "personality", before: "friendly", after: "expert", createdAt: at(1) },
+      { siteId: site.id, userId: owner.id, lever: "answerStyle", before: "sales", after: "factual", createdAt: at(3), undoneAt: at(4) },
+      { siteId: site.id, userId: owner.id, lever: "guardrails", before: "", after: "Be kind.", createdAt: at(2) },
+      { siteId: other.id, userId: owner.id, lever: "guardrails", before: "", after: "Elsewhere.", createdAt: at(5) },
+    ]);
+    const all = await listChanges(site.id);
+    expect(all.map((c) => c.lever)).toEqual(["answerStyle", "guardrails", "personality"]);
+    expect(all[0].undoneAt).toEqual(at(4));
+    expect(all[1].undoneAt).toBeNull();
+    expect((await listChanges(site.id, 2)).map((c) => c.lever)).toEqual(["answerStyle", "guardrails"]);
   });
 });

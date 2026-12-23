@@ -1,7 +1,7 @@
 // Fixing what an audit found: the owner edits a lever directly, or describes the right answer and gets one
 // suggested change, previews the question re-answered with it, applies it and can later undo it. Every
 // change made here is logged in audit_changes with the value before and after, so it can be undone.
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { auditCases, auditChanges, auditResults, auditRuns, kbSources, sites, type Account, type Site } from "@/db/schema";
@@ -508,4 +508,16 @@ export async function addFact(
     await deleteSource(siteId, source.id).catch(() => {});
     throw err;
   }
+}
+
+export type AuditChange = typeof auditChanges.$inferSelect;
+
+/** The site's most recent changes made from the audit page, newest first, undone ones included. */
+export async function listChanges(siteId: string, limit = 10): Promise<AuditChange[]> {
+  return db
+    .select()
+    .from(auditChanges)
+    .where(eq(auditChanges.siteId, siteId))
+    .orderBy(desc(auditChanges.createdAt), desc(auditChanges.id))
+    .limit(limit);
 }
