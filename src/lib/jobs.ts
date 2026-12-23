@@ -15,6 +15,7 @@ export const JOBS = {
   usageNotices: "usage-notices",
   pollOrders: "poll-orders",
   dmarcCheck: "dmarc-check",
+  auditRun: "audit-run",
 } as const;
 
 export type JobName = (typeof JOBS)[keyof typeof JOBS];
@@ -31,6 +32,7 @@ export type JobData = {
   "poll-orders": Record<string, never>;
   "usage-notices": Record<string, never>;
   "dmarc-check": Record<string, never>;
+  "audit-run": { runId: string };
   "verify-order": {
     siteId: string;
     sid: string;
@@ -67,6 +69,8 @@ export const QUEUE_OPTIONS: Partial<Record<JobName, Omit<Queue, "name">>> = {
   [JOBS.pollOrders]: { policy: "singleton", retryLimit: 0, expireInSeconds: 1800 },
   // One WooCommerce request; retried with backoff while the shop is unreachable.
   [JOBS.verifyOrder]: { retryLimit: 3, retryDelay: 120, retryBackoff: true, expireInSeconds: 300 },
+  // Up to 50 cases, each an answer and a review. A retry would ask every case again, so a failed run stays failed.
+  [JOBS.auditRun]: { retryLimit: 0, expireInSeconds: 1800 },
 };
 
 type Recorded = { name: JobName; data: JobData[JobName]; options: SendOptions };

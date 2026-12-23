@@ -77,6 +77,33 @@ export async function recordModelUsage(input: {
   });
 }
 
+/**
+ * An answer-audit model call. Recorded as an event only: it never counts toward the visitor bot's
+ * monthly spend or the owner AI budget, so audits cannot use up either. Returns the cost.
+ */
+export async function recordAuditUsage(input: {
+  accountId: string;
+  siteId: string;
+  model: string;
+  usage: TokenUsage;
+  now?: Date;
+}): Promise<number> {
+  const cost = costMicros(input.model, input.usage);
+  await db.insert(usageEvents).values({
+    accountId: input.accountId,
+    siteId: input.siteId,
+    kind: "audit",
+    model: input.model,
+    inputTokens: input.usage.inputTokens,
+    outputTokens: input.usage.outputTokens,
+    cacheReadTokens: input.usage.cacheReadTokens,
+    cacheWriteTokens: input.usage.cacheWriteTokens,
+    costMicros: cost,
+    ...(input.now ? { createdAt: input.now } : {}),
+  });
+  return cost;
+}
+
 export async function getMonthUsage(
   accountId: string,
   now: Date = new Date(),

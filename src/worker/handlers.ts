@@ -1,5 +1,6 @@
 import type { PgBoss } from "pg-boss";
 import { JOBS, type JobData, type JobName } from "@/lib/jobs";
+import { runAudit } from "@/lib/audit/run";
 import { crawlSite } from "@/lib/crawl/crawl-site";
 import { weeklyRecrawl } from "@/lib/crawl/recrawl";
 import { checkAllDmarc } from "@/lib/email/dmarc";
@@ -53,6 +54,7 @@ export const handlers: Handlers = {
     const missing = await checkAllDmarc();
     if (missing) console.log(`[dmarc] ${missing} sending domains without a DMARC record`);
   },
+  [JOBS.auditRun]: ({ runId }) => runAudit(runId),
   [JOBS.retention]: async () => {
     const out = await applyRetention();
     console.log(`[retention] deleted ${JSON.stringify(out)}`);
