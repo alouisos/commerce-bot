@@ -1,4 +1,4 @@
-import type { WidgetStrings } from "@/shared/widget-protocol";
+import type { BookingStrings, WidgetStrings } from "@/shared/widget-protocol";
 
 export const COPY: Record<"en" | "el", WidgetStrings & { defaultGreeting: string }> = {
   en: {
@@ -117,3 +117,49 @@ export function emailCopyFor(language: string): { language: "en" | "el"; copy: R
 }
 
 export const fillSite = (text: string, site: string) => text.replaceAll("{site}", site);
+
+/** Booking-mode form copy. `doneCall` is the label shown before the clinic's phone number. */
+export const BOOKING_COPY: Record<"en" | "el", BookingStrings> = {
+  en: {
+    intro: "Leave your details and our team will call you to arrange an appointment.",
+    name: "Your name",
+    email: "Your email",
+    phone: "Your phone number",
+    bestTime: "Best time to call",
+    optional: "optional",
+    review: "Check your details",
+    check: "Continue",
+    edit: "Edit",
+    send: "Send request",
+    sending: "Sending…",
+    done: "Your request has been sent. We'll call you soon.",
+    doneCall: "If you prefer, call us on",
+    notice: "We use these details only to arrange your appointment.",
+    privacy: "Privacy policy",
+    error: "We couldn't send your request. Please try again.",
+    invalidPhone: "Enter a valid phone number, including the area code.",
+  },
+  el: {
+    intro: "Αφήστε τα στοιχεία σας και η ομάδα μας θα σας καλέσει για να κλείσετε ραντεβού.",
+    name: "Το όνομά σας",
+    email: "Το email σας",
+    phone: "Το τηλέφωνό σας",
+    bestTime: "Καλύτερη ώρα για να σας καλέσουμε",
+    optional: "προαιρετικό",
+    review: "Ελέγξτε τα στοιχεία σας",
+    check: "Συνέχεια",
+    edit: "Διόρθωση",
+    send: "Αποστολή αιτήματος",
+    sending: "Αποστολή…",
+    done: "Το αίτημά σας στάλθηκε. Θα σας καλέσουμε σύντομα.",
+    doneCall: "Αν θέλετε, καλέστε μας στο",
+    notice: "Χρησιμοποιούμε αυτά τα στοιχεία μόνο για να κανονίσουμε το ραντεβού σας.",
+    privacy: "Πολιτική απορρήτου",
+    error: "Δεν μπορέσαμε να στείλουμε το αίτημά σας. Δοκιμάστε ξανά.",
+    invalidPhone: "Εισάγετε έγκυρο αριθμό τηλεφώνου, με τον κωδικό περιοχής.",
+  },
+};
+
+export function bookingCopyFor(language: string): BookingStrings {
+  return Object.hasOwn(BOOKING_COPY, language) ? BOOKING_COPY[language as "en" | "el"] : BOOKING_COPY.en;
+}

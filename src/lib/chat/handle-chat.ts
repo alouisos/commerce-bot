@@ -10,6 +10,7 @@ import { hit } from "@/lib/usage/rate-limit";
 import { siteLanguages } from "@/lib/widget/config";
 import { isUuid } from "@/lib/widget/conversation";
 import {
+  assertAssistant,
   clientIp,
   corsHeaders,
   resolveWidgetRequest,
@@ -267,6 +268,7 @@ export const handleChat = withWidgetErrors<ChatOptions | undefined>(async (req, 
   // The site key and Origin are checked before the body is read.
   const key = new URL(req.url).searchParams.get("key");
   const { site, origin } = await resolveWidgetRequest(req, key);
+  assertAssistant(site);
   const input = await parseBody(req);
 
   if (
