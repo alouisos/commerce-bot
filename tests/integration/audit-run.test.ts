@@ -40,7 +40,7 @@ import { accounts, auditResults, auditRuns, monthlyUsage, usageEvents } from "@/
 import { createCases, type CaseInput } from "@/lib/audit/cases";
 import { AUDIT_ERRORS } from "@/lib/audit/gate";
 import type { CallJson } from "@/lib/audit/model";
-import { compareRuns, latestRuns, liveBotBlocked, runAudit, startAudit, type AuditRunView } from "@/lib/audit/run";
+import { compareRuns, latestRuns, liveBotBlocked, RUN_STALE_SECONDS, runAudit, startAudit, type AuditRunView } from "@/lib/audit/run";
 import { clearEnqueuedJobs, enqueuedJobs, JOBS } from "@/lib/jobs";
 import { updateSiteSettings } from "@/lib/site-settings";
 import { monthKey } from "@/lib/usage/meter";
@@ -307,6 +307,43 @@ describe("running an audit", () => {
     expect(runs.current).toMatchObject({ id: running, status: "failed", finishedAt: later });
     const [old] = await db.select().from(auditRuns).where(eq(auditRuns.id, stuck));
     expect(old.status).toBe("failed");
+  });
+
+  it("a run failed as stale while its job still works stays failed and takes no more cases", async () => {
+    const { site, owner } = await setup();
+    await createCases(site.id, [input({ question: "First?" }), input({ question: "Second?" })]);
+    const runId = await started(site.id, owner.id);
+    let reviews = 0;
+    await runAudit(runId, {
+      concurrency: 1,
+      callModel: async (...a) => {
+        reviews++;
+        // The page looks long after the job's expiry and fails the run while this case is being reviewed.
+        await latestRuns(site.id, { now: new Date(Date.now() + 2 * RUN_STALE_SECONDS * 1000) });
+        return reviewer(...a);
+      },
+    });
+    const [run] = await db.select().from(auditRuns).where(eq(auditRuns.id, runId));
+    expect(run.status).toBe("failed");
+    expect(reviews).toBe(1);
+    expect(await db.select().from(auditResults)).toHaveLength(1);
+  });
+
+  it("a run queued longer than the expiry but started recently is not failed as stale", async () => {
+    const { site, owner } = await setup();
+    await createCases(site.id, [input()]);
+    const runId = await started(site.id, owner.id, new Date(Date.now() - 2 * RUN_STALE_SECONDS * 1000));
+    let seen: string | undefined;
+    await runAudit(runId, {
+      callModel: async (...a) => {
+        seen = (await latestRuns(site.id)).current?.status;
+        return reviewer(...a);
+      },
+    });
+    expect(seen).toBe("running");
+    const [run] = await db.select().from(auditRuns).where(eq(auditRuns.id, runId));
+    expect(run.status).toBe("done");
+    expect(run.startedAt).toBeInstanceOf(Date);
   });
 
   it("a run whose account was blocked after it was queued fails without calling a model", async () => {

@@ -779,6 +779,8 @@ export const auditRuns = pgTable(
     errors: integer("errors").notNull().default(0),
     costMicros: bigint("cost_micros", { mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
+    /** When the job claimed the run; how long it has been running is counted from here, not from the queue. */
+    startedAt: timestamp("started_at"),
     finishedAt: timestamp("finished_at"),
   },
   (t) => [index("audit_runs_site_idx").on(t.siteId, t.createdAt)],

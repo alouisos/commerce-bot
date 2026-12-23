@@ -1,7 +1,7 @@
 // An answer audit run: every active test case asked through the real visitor answer path with the levers
 // as they were when the run was started, each answer graded by the reviewer, and the results saved. The
 // cost goes to usage_events only (kind "audit"), never to the visitor bot's or the owner's monthly budget.
-import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, auditResults, auditRuns, sites, type Account, type Site } from "@/db/schema";
 import type { TokenUsage } from "@/lib/ai/pricing";
@@ -183,8 +183,11 @@ export async function answerAndReview(
 
 type CaseOutcome = Omit<typeof auditResults.$inferInsert, "runId" | "costMicros">;
 
-/** Asks one case with the run's levers, reviews the answer and saves the result. */
-async function runCase(run: AuditRun, site: Site, item: AuditCase, catalogue: string | null, callModel: CallJson): Promise<void> {
+/**
+ * Asks one case with the run's levers, reviews the answer and saves the result. False when the run is no
+ * longer running (failed as stale meanwhile), so no more cases are asked for it.
+ */
+async function runCase(run: AuditRun, site: Site, item: AuditCase, catalogue: string | null, callModel: CallJson): Promise<boolean> {
   const out = await answerAndReview(
     site,
     { history: item.history, question: item.question, pageId: item.pageSourceId, expectation: item.expectation, overrides: run.settings },
@@ -204,7 +207,7 @@ async function runCase(run: AuditRun, site: Site, item: AuditCase, catalogue: st
   const cost = out.costMicros;
   await db.insert(auditResults).values({ ...outcome, runId: run.id, costMicros: cost });
   // Cases finish side by side, so the counters are bumped in SQL rather than read and written back.
-  await db
+  const [after] = await db
     .update(auditRuns)
     .set({
       good: sql`${auditRuns.good} + ${outcome.verdict === "good" ? 1 : 0}`,
@@ -212,7 +215,9 @@ async function runCase(run: AuditRun, site: Site, item: AuditCase, catalogue: st
       errors: sql`${auditRuns.errors} + ${outcome.verdict === "error" ? 1 : 0}`,
       costMicros: sql`${auditRuns.costMicros} + ${cost}`,
     })
-    .where(eq(auditRuns.id, run.id));
+    .where(eq(auditRuns.id, run.id))
+    .returning({ status: auditRuns.status });
+  return after?.status === "running";
 }
 
 /**
@@ -223,13 +228,17 @@ export async function runAudit(runId: string, opts: { callModel?: CallJson; conc
   // Claim the run, so a second delivery of the job (or a pruned run) does nothing.
   const [run] = await db
     .update(auditRuns)
-    .set({ status: "running" })
+    .set({ status: "running", startedAt: new Date() })
     .where(and(eq(auditRuns.id, runId), eq(auditRuns.status, "queued")))
     .returning();
   if (!run) return;
   const callModel = opts.callModel ?? defaultCallJson;
+  // Only a run still running is finished: one failed as stale meanwhile stays failed.
   const finish = (status: "done" | "failed") =>
-    db.update(auditRuns).set({ status, finishedAt: new Date() }).where(eq(auditRuns.id, runId));
+    db
+      .update(auditRuns)
+      .set({ status, finishedAt: new Date() })
+      .where(and(eq(auditRuns.id, runId), eq(auditRuns.status, "running")));
   let cases: AuditCase[];
   let site: Site;
   let account: Account;
@@ -250,10 +259,11 @@ export async function runAudit(runId: string, opts: { callModel?: CallJson; conc
   }
 
   let next = 0;
+  let stopped = false;
   const worker = async () => {
-    while (next < cases.length) {
+    while (!stopped && next < cases.length) {
       const item = cases[next++];
-      await runCase(run, site, item, catalogue, callModel);
+      if (!(await runCase(run, site, item, catalogue, callModel))) stopped = true;
     }
   };
   // Every worker settles before the run's status is set, so none writes to a run already marked failed.
@@ -263,8 +273,19 @@ export async function runAudit(runId: string, opts: { callModel?: CallJson; conc
   if (failure) throw failure.reason;
 }
 
-/** A run still queued or running this long after it was created has outlived its job (the queue's expiry). */
+/**
+ * A run still queued or running this long after its job claimed it (or, never claimed, after it was
+ * created) has outlived its job (the queue's expiry).
+ */
 export const RUN_STALE_SECONDS = 1800;
+
+/** Runs that have outlived their job, by the time they started (or were created, if never started). */
+function staleSince(cutoff: Date) {
+  return or(
+    and(isNotNull(auditRuns.startedAt), lt(auditRuns.startedAt, cutoff)),
+    and(isNull(auditRuns.startedAt), lt(auditRuns.createdAt, cutoff)),
+  );
+}
 
 /** The site's newest run (any status) and the newest finished run before it, each with its results. */
 export async function latestRuns(
@@ -280,7 +301,7 @@ export async function latestRuns(
       and(
         eq(auditRuns.siteId, siteId),
         inArray(auditRuns.status, ["queued", "running"]),
-        lt(auditRuns.createdAt, new Date(now.getTime() - RUN_STALE_SECONDS * 1000)),
+        staleSince(new Date(now.getTime() - RUN_STALE_SECONDS * 1000)),
       ),
     );
   const [newest] = await db
