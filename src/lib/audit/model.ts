@@ -20,7 +20,22 @@ export function fakeAuditContent(schema: object): unknown {
   switch ((schema as { title?: string }).title) {
     case "review":
       return { verdict: "good", findings: [], likely_cause: null };
-    // Later tasks add "suggest" and "fix" here.
+    case "suggest":
+      return {
+        cases: [
+          { history: [], question: "Which shampoo is best for dry hair?", expectation: "Recommends a product from the catalogue and says why.", from_visitor: false },
+          {
+            history: [
+              { role: "user", content: "Do I need the whole range?" },
+              { role: "assistant", content: "Not necessarily. Have you coloured your hair?" },
+            ],
+            question: "No, never coloured it.",
+            expectation: "Does not push the colour-care products on someone with uncoloured hair.",
+            from_visitor: true,
+          },
+        ],
+      };
+    // Later tasks add "fix" here.
     default:
       return null;
   }
