@@ -5,7 +5,7 @@ import { and, asc, desc, eq, inArray, lt, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { accounts, auditResults, auditRuns, sites, type Account, type Site } from "@/db/schema";
 import type { TokenUsage } from "@/lib/ai/pricing";
-import { answerAsVisitor, snapshotLevers } from "@/lib/chat/answer-as-visitor";
+import { answerAsVisitor, snapshotLevers, type VisitorReply } from "@/lib/chat/answer-as-visitor";
 import { ModelEmptyReplyError } from "@/lib/chat/model";
 import { NotFoundError } from "@/lib/errors";
 import { enqueue, JOBS } from "@/lib/jobs";
@@ -15,7 +15,8 @@ import { hit } from "@/lib/usage/rate-limit";
 import { listCases, type AuditCase } from "./cases";
 import { auditBlocked, AUDIT_ERRORS } from "./gate";
 import { defaultCallJson, type CallJson } from "./model";
-import { parseReview, REVIEW_JSON_SCHEMA, reviewInput, reviewSystem } from "./review";
+import { parseReview, REVIEW_JSON_SCHEMA, reviewInput, reviewSystem, type Review } from "./review";
+import type { AuditTurn, LeverSnapshot } from "./types";
 
 export const RUNS_PER_DAY = 10;
 export const RUNS_KEPT = 20;
@@ -32,7 +33,7 @@ export type AuditResult = typeof auditResults.$inferSelect;
 /** A run with its results. The run's `settings` are the levers every one of its results was answered with. */
 export type AuditRunView = AuditRun & { results: AuditResult[] };
 
-async function siteWithAccount(siteId: string): Promise<{ site: Site; account: Account }> {
+export async function siteWithAccount(siteId: string): Promise<{ site: Site; account: Account }> {
   const [row] = await db
     .select({ site: sites, account: accounts })
     .from(sites)
@@ -77,74 +78,130 @@ export async function startAudit(
   return { runId: run.id };
 }
 
-type CaseOutcome = Omit<typeof auditResults.$inferInsert, "runId" | "costMicros">;
+/** What one question was answered with: the levers (every one of them) and what the reviewer holds it to. */
+export type AnswerAndReviewInput = {
+  history: AuditTurn[];
+  question: string;
+  pageId: string | null;
+  expectation: string;
+  overrides: LeverSnapshot & { extraPassages?: { title: string; content: string }[] };
+};
 
-/** Asks one case and reviews the answer. Every model call is metered; the total is the case's cost. */
-async function runCase(
-  run: AuditRun,
+export type AnswerAndReview = {
+  /** Null when no answer was given (the model failed). */
+  reply: VisitorReply | null;
+  /** Null when there is no answer, or the reviewer failed or replied in a shape that can't be read. */
+  review: Review | null;
+  verdict: "good" | "problem" | "error";
+  /** Every model call is metered (kind "audit"); this is their total. */
+  costMicros: number;
+  error?: "answer" | "review";
+};
+
+/**
+ * Asks one question through the visitor answer path with the given levers and has the reviewer grade the
+ * answer. Shared by audit runs, fix previews and single re-runs. A failure is returned as an error verdict,
+ * never thrown, and what it cost is still metered.
+ */
+export async function answerAndReview(
   site: Site,
-  accountId: string,
-  item: AuditCase,
-  catalogue: string | null,
-  callModel: CallJson,
-): Promise<void> {
+  input: AnswerAndReviewInput,
+  opts: { callModel?: CallJson; catalogue?: string | null; logContext?: Record<string, unknown> } = {},
+): Promise<AnswerAndReview> {
+  const callModel = opts.callModel ?? defaultCallJson;
+  const log = opts.logContext ?? {};
   let cost = 0;
   const meter = async (model: string, usage: TokenUsage) => {
-    cost += await recordAuditUsage({ accountId, siteId: site.id, model, usage });
+    cost += await recordAuditUsage({ accountId: site.accountId, siteId: site.id, model, usage });
   };
-  const base = { caseId: item.id, history: item.history, question: item.question };
-  const outcome = await (async (): Promise<CaseOutcome> => {
-    let answered;
-    try {
-      answered = await answerAsVisitor(site, {
-        message: item.question,
-        history: item.history,
-        pageId: item.pageSourceId,
-        overrides: run.settings,
-        missingPage: "home",
-      });
-    } catch (err) {
-      console.error("audit answer failed", { runId: run.id, caseId: item.id }, err);
-      // A reply that spent the output limit before writing anything still cost its tokens.
-      if (err instanceof ModelEmptyReplyError) await meter(err.model, err.usage);
-      return { ...base, verdict: "error" };
-    }
-    if ("error" in answered) {
-      console.error("audit answer failed: no page to answer on", { runId: run.id, caseId: item.id });
-      return { ...base, verdict: "error" };
-    }
-    const { reply } = answered;
-    await meter(reply.model, answered.usage);
-    if (answered.searchUsage) await meter(answered.searchUsage.model, answered.searchUsage.usage);
-    const saved = { ...base, answer: reply.answer, followUps: reply.followUps, images: reply.images, sources: reply.sources, page: reply.page };
+  const failed = (error: "answer" | "review", reply: VisitorReply | null = null): AnswerAndReview => ({
+    reply,
+    review: null,
+    verdict: "error",
+    costMicros: cost,
+    error,
+  });
 
-    let reviewed;
-    try {
-      reviewed = await callModel(
-        reviewSystem(),
-        reviewInput({
-          history: item.history,
-          question: item.question,
-          answer: reply.answer,
-          page: reply.page.passage,
-          sources: reply.sources,
-          catalogue,
-          levers: run.settings,
-          expectation: item.expectation,
-          siteName: site.name,
-        }),
-        REVIEW_JSON_SCHEMA,
-      );
-    } catch (err) {
-      console.error("audit review failed", { runId: run.id, caseId: item.id }, err);
-      return { ...saved, verdict: "error" };
-    }
-    await meter(reviewed.model, reviewed.usage);
-    const review = reviewed.content === null ? null : parseReview(reviewed.content);
-    if (!review) return { ...saved, verdict: "error" };
-    return { ...saved, verdict: review.verdict, findings: review.findings, likelyCause: review.likelyCause };
-  })();
+  let answered;
+  try {
+    answered = await answerAsVisitor(site, {
+      message: input.question,
+      history: input.history,
+      pageId: input.pageId,
+      overrides: input.overrides,
+      missingPage: "home",
+    });
+  } catch (err) {
+    console.error("audit answer failed", log, err);
+    // A reply that spent the output limit before writing anything still cost its tokens.
+    if (err instanceof ModelEmptyReplyError) await meter(err.model, err.usage);
+    return failed("answer");
+  }
+  if ("error" in answered) {
+    console.error("audit answer failed: no page to answer on", log);
+    return failed("answer");
+  }
+  const { reply } = answered;
+  await meter(reply.model, answered.usage);
+  if (answered.searchUsage) await meter(answered.searchUsage.model, answered.searchUsage.usage);
 
+  const levers: LeverSnapshot = {
+    answerStyle: input.overrides.answerStyle,
+    personality: input.overrides.personality,
+    personalityNotes: input.overrides.personalityNotes,
+    guardrails: input.overrides.guardrails,
+    chatModel: input.overrides.chatModel,
+    sourceWeight: input.overrides.sourceWeight,
+  };
+  let reviewed;
+  try {
+    const catalogue = opts.catalogue !== undefined ? opts.catalogue : await productCatalogue(site.id, site.defaultLanguage);
+    reviewed = await callModel(
+      reviewSystem(),
+      reviewInput({
+        history: input.history,
+        question: input.question,
+        answer: reply.answer,
+        page: reply.page.passage,
+        sources: reply.sources,
+        catalogue,
+        levers,
+        expectation: input.expectation,
+        siteName: site.name,
+      }),
+      REVIEW_JSON_SCHEMA,
+    );
+  } catch (err) {
+    console.error("audit review failed", log, err);
+    return failed("review", reply);
+  }
+  await meter(reviewed.model, reviewed.usage);
+  const review = reviewed.content === null ? null : parseReview(reviewed.content);
+  if (!review) return failed("review", reply);
+  return { reply, review, verdict: review.verdict, costMicros: cost };
+}
+
+type CaseOutcome = Omit<typeof auditResults.$inferInsert, "runId" | "costMicros">;
+
+/** Asks one case with the run's levers, reviews the answer and saves the result. */
+async function runCase(run: AuditRun, site: Site, item: AuditCase, catalogue: string | null, callModel: CallJson): Promise<void> {
+  const out = await answerAndReview(
+    site,
+    { history: item.history, question: item.question, pageId: item.pageSourceId, expectation: item.expectation, overrides: run.settings },
+    { callModel, catalogue, logContext: { runId: run.id, caseId: item.id } },
+  );
+  const { reply, review } = out;
+  const outcome: CaseOutcome = {
+    caseId: item.id,
+    history: item.history,
+    question: item.question,
+    ...(reply
+      ? { answer: reply.answer, followUps: reply.followUps, images: reply.images, sources: reply.sources, page: reply.page }
+      : {}),
+    verdict: out.verdict,
+    ...(review ? { findings: review.findings, likelyCause: review.likelyCause } : {}),
+  };
+  const cost = out.costMicros;
   await db.insert(auditResults).values({ ...outcome, runId: run.id, costMicros: cost });
   // Cases finish side by side, so the counters are bumped in SQL rather than read and written back.
   await db
@@ -196,7 +253,7 @@ export async function runAudit(runId: string, opts: { callModel?: CallJson; conc
   const worker = async () => {
     while (next < cases.length) {
       const item = cases[next++];
-      await runCase(run, site, account.id, item, catalogue, callModel);
+      await runCase(run, site, item, catalogue, callModel);
     }
   };
   // Every worker settles before the run's status is set, so none writes to a run already marked failed.

@@ -106,12 +106,14 @@ export type VisitorAnswerInput = {
   overrides?: Partial<LeverSnapshot> & { extraPassages?: { title: string; content: string }[] };
 };
 
+export type VisitorReply = Omit<TestReply, "costMicros">;
+
 /** One answer as a visitor would get it, with the given levers; throws when the model fails, as generateAnswer does. */
 export async function answerAsVisitor(
   site: Site,
   input: VisitorAnswerInput,
 ): Promise<
-  | { reply: Omit<TestReply, "costMicros">; usage: TokenUsage; searchUsage: { model: string; usage: TokenUsage } | null }
+  | { reply: VisitorReply; usage: TokenUsage; searchUsage: { model: string; usage: TokenUsage } | null }
   | { error: "page" }
 > {
   const o = input.overrides ?? {};

@@ -106,6 +106,32 @@ export async function updateSiteSettings(siteId: string, input: unknown): Promis
   await clearPromptCache(siteId);
 }
 
+/** The settings an answer audit shows and can change: the "levers" of an answer. */
+export const LEVER_KEYS = ["guardrails", "personality", "personalityNotes", "answerStyle", "chatModel"] as const;
+export type LeverKey = (typeof LEVER_KEYS)[number];
+export type LeversInput = Partial<Pick<SiteSettingsInput, LeverKey>>;
+
+/** The lever fields of the Settings schema, each optional: the same rules and messages as Settings. */
+export const leversSchema = siteSettingsSchema
+  .pick({ guardrails: true, personality: true, personalityNotes: true, answerStyle: true, chatModel: true })
+  .partial();
+
+/** Validates lever values; throws a ValidationError with the Settings message. Only the levers given are kept. */
+export function parseLevers(input: unknown): LeversInput {
+  const parsed = leversSchema.safeParse(input);
+  if (!parsed.success) throw new ValidationError(parsed.error.issues.map((i) => i.message).join("; "));
+  return Object.fromEntries(Object.entries(parsed.data).filter(([, v]) => v !== undefined)) as LeversInput;
+}
+
+/** Changes only the given levers, validated as Settings validates them. */
+export async function updateLevers(siteId: string, input: LeversInput): Promise<void> {
+  const levers = parseLevers(input);
+  if (Object.keys(levers).length === 0) return;
+  await db.update(sites).set(levers).where(eq(sites.id, siteId));
+  // Suggestions written under the old guardrails or personality are dropped, as on a Settings save.
+  await clearPromptCache(siteId);
+}
+
 export const RETENTION_MONTHS = [6, 12, 24, 36] as const;
 
 export const emailSettingsSchema = z.object({

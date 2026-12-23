@@ -35,7 +35,15 @@ export function fakeAuditContent(schema: object): unknown {
           },
         ],
       };
-    // Later tasks add "fix" here.
+    case "fix":
+      return {
+        lever: "guardrails",
+        after: "Only recommend colour-care products to visitors whose hair is coloured.",
+        title: null,
+        text: null,
+        explanation: "The bot recommended the colour-care line to someone who never coloured her hair. This rule tells it not to.",
+        expectation: "Does not push the colour-care products on someone with uncoloured hair.",
+      };
     default:
       return null;
   }

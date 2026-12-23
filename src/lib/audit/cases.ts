@@ -6,6 +6,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { LIMITS } from "@/shared/widget-protocol";
 
 export const MAX_ACTIVE_CASES = 50;
+export const CASE_CAP_ERROR = "A test set holds at most 50 questions. Archive some first.";
 const MAX_HISTORY_TURNS = 6;
 const TURN_MAX_CHARS = 20_000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -81,7 +82,7 @@ export async function createCases(siteId: string, inputs: CaseInput[]): Promise<
       .from(auditCases)
       .where(and(eq(auditCases.siteId, siteId), isNull(auditCases.archivedAt)));
     if (n + parsed.length > MAX_ACTIVE_CASES) {
-      throw new ValidationError("A test set holds at most 50 questions. Archive some first.");
+      throw new ValidationError(CASE_CAP_ERROR);
     }
     return tx
       .insert(auditCases)
