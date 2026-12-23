@@ -10,13 +10,14 @@ import type { LeversInput } from "@/lib/site-settings";
 import { Choice, FormFooter } from "../settings/parts";
 import { addFactAction, rerunCaseAction, saveLeversAction, undoChangeAction } from "./fix-actions";
 import { LineDiff } from "./fix-dialog";
-import { GUARDRAILS_MAX, LEVER_LABELS, plural, type ChangeLever } from "./labels";
+import { rerunSummary } from "./client-logic";
+import { GUARDRAILS_MAX, LEVER_LABELS, type ChangeLever } from "./labels";
 import { startAuditAction } from "./run-actions";
 
 // Design: the levers are the same controls as Settings (choice rows, the guardrails field), in a side column
 // so they stay in reach while reading answers; each field carries an id that "What shaped this answer" links
-// to. After a save, the next step (check the answers again) appears right under the Save button. Adding a
-// fact and the recent changes follow as two quieter ruled groups.
+// to. After a save, an added fact or an undo, the next step (check the answers again) appears right under
+// the control that made the change. Adding a fact and the recent changes follow as two quieter ruled groups.
 
 export type ChangeView = {
   id: string;
@@ -38,11 +39,26 @@ type Props = {
   problemIds: string[];
   canRerun: boolean;
   knowledgeHref: string;
+  /** The latest run and its status: when it changes (a run started or finished), the re-run offer goes away. */
+  runKey: string;
 };
 
-export function LeversPanel({ siteId, levers, changes, problemIds, canRerun, knowledgeHref }: Props) {
+/** Where the last change was made from, so the re-run offer sits under it. */
+type OfferAt = "levers" | "fact" | "undo" | null;
+
+export function LeversPanel({ siteId, levers, changes, problemIds, canRerun, knowledgeHref, runKey }: Props) {
   const [state, setState] = useState<{ error?: string; saved?: boolean }>({});
+  const [offer, setOffer] = useState<OfferAt>(null);
+  const [seenRun, setSeenRun] = useState(runKey);
   const [pending, start] = useTransition();
+  // A run started or finished since the change: the offer (and the "Saved" note) are out of date.
+  if (seenRun !== runKey) {
+    setSeenRun(runKey);
+    setOffer(null);
+    setState({});
+  }
+  const rerun = (at: OfferAt) =>
+    offer === at && <Rerun siteId={siteId} problemIds={problemIds} canRerun={canRerun} />;
 
   return (
     <aside className="panel audit-levers-panel" aria-labelledby="levers-title">
@@ -64,12 +80,15 @@ export function LeversPanel({ siteId, levers, changes, problemIds, canRerun, kno
             start(async () => {
               const out = await saveLeversAction(siteId, input);
               setState("error" in out ? { error: out.error } : { saved: true });
+              if (!("error" in out)) setOffer("levers");
             })
           }
         />
-        {state.saved && !pending && <Rerun siteId={siteId} problemIds={problemIds} canRerun={canRerun} />}
-        <AddFact siteId={siteId} knowledgeHref={knowledgeHref} />
-        <RecentChanges siteId={siteId} changes={changes} />
+        {!pending && rerun("levers")}
+        <AddFact siteId={siteId} knowledgeHref={knowledgeHref} onAdded={() => setOffer("fact")} />
+        {rerun("fact")}
+        <RecentChanges siteId={siteId} changes={changes} onUndone={() => setOffer("undo")} />
+        {rerun("undo")}
       </div>
     </aside>
   );
@@ -190,7 +209,7 @@ function LeversForm({
   );
 }
 
-/** After a save: ask the problem questions again with the new settings, or start a full audit. */
+/** After a change: ask the problem questions again with the new settings, or start a full audit. */
 function Rerun({ siteId, problemIds, canRerun }: { siteId: string; problemIds: string[]; canRerun: boolean }) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -200,8 +219,7 @@ function Rerun({ siteId, problemIds, canRerun }: { siteId: string; problemIds: s
   const rerunProblems = () =>
     start(async () => {
       setError(null);
-      let good = 0;
-      let still = 0;
+      const verdicts: ("good" | "problem" | null)[] = [];
       for (const [i, id] of problemIds.entries()) {
         setStatus(`Asking again: ${i + 1} of ${problemIds.length}…`);
         const out = await rerunCaseAction(siteId, id);
@@ -210,12 +228,10 @@ function Rerun({ siteId, problemIds, canRerun }: { siteId: string; problemIds: s
           setError(out.error);
           return;
         }
-        if (out.review?.verdict === "good") good++;
-        else still++;
+        // A reviewer that failed is "couldn't check", not a problem.
+        verdicts.push(out.review?.verdict ?? null);
       }
-      setStatus(
-        `${plural(problemIds.length, "problem question")} asked again: ${good} now look good, ${still} still ${still === 1 ? "has a problem" : "have problems"}. Run a full audit to save the results.`,
-      );
+      setStatus(rerunSummary(verdicts));
     });
 
   const rerunAll = () =>
@@ -252,7 +268,7 @@ function Rerun({ siteId, problemIds, canRerun }: { siteId: string; problemIds: s
   );
 }
 
-function AddFact({ siteId, knowledgeHref }: { siteId: string; knowledgeHref: string }) {
+function AddFact({ siteId, knowledgeHref, onAdded }: { siteId: string; knowledgeHref: string; onAdded: () => void }) {
   const [state, setState] = useState<{ error?: string; saved?: boolean }>({});
   const [pending, start] = useTransition();
 
@@ -265,11 +281,12 @@ function AddFact({ siteId, knowledgeHref }: { siteId: string; knowledgeHref: str
       if ("error" in out) return setState({ error: out.error });
       form.reset();
       setState({ saved: true });
+      onAdded();
     });
   }
 
   return (
-    <form onSubmit={submit} className="settings-group" aria-labelledby="add-fact-title">
+    <form id="add-fact" onSubmit={submit} className="settings-group audit-anchor" aria-labelledby="add-fact-title">
       <h4 id="add-fact-title">Add a fact</h4>
       <p className="field-hint">
         Something the bot should know, in plain words. It is saved as a note in{" "}
@@ -308,7 +325,7 @@ function AddFact({ siteId, knowledgeHref }: { siteId: string; knowledgeHref: str
 }
 
 function choiceLabel(lever: ChangeLever, value: string | null): string {
-  if (value === null || value === "") return "none";
+  if (value === null || value === "") return lever === "chatModel" ? "the default model" : "none";
   if (lever === "answerStyle") return ANSWER_STYLE_OPTIONS.find((o) => o.value === value)?.label.replace(" (recommended)", "") ?? value;
   if (lever === "personality") return PERSONALITY_PRESETS[value as Personality]?.label.replace(" (recommended)", "") ?? value;
   if (lever === "chatModel") return modelLabel(value);
@@ -332,7 +349,7 @@ function ChangeSummary({ c }: { c: ChangeView }) {
   );
 }
 
-function RecentChanges({ siteId, changes }: { siteId: string; changes: ChangeView[] }) {
+function RecentChanges({ siteId, changes, onUndone }: { siteId: string; changes: ChangeView[]; onUndone: () => void }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
   if (changes.length === 0) return null;
@@ -345,6 +362,7 @@ function RecentChanges({ siteId, changes }: { siteId: string; changes: ChangeVie
         delete rest[id];
         return "error" in out ? { ...rest, [id]: out.error } : rest;
       });
+      if (!("error" in out)) onUndone();
     });
 
   return (

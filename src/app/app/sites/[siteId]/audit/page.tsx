@@ -156,6 +156,7 @@ export default async function AuditPage({ params }: PageProps<"/app/sites/[siteI
           problemIds={inProgress ? [] : problemIds}
           canRerun={!blocked && cases.length > 0 && !inProgress}
           knowledgeHref={`/app/sites/${site.id}/knowledge`}
+          runKey={current ? `${current.id}:${current.status}` : "none"}
         />
       </div>
     </div>

@@ -1873,7 +1873,7 @@ html:has(.cx) {
     list-style: disc;
   }
   .audit-findings strong {
-    color: #ffffff;
+    color: var(--ink);
     font-weight: 600;
   }
   .audit-followups {
@@ -1995,9 +1995,9 @@ html:has(.cx) {
     border: 1px solid var(--rule);
     border-radius: var(--radius);
   }
-  .audit-diff-add {
-    border-color: rgb(61 220 151 / 0.4) !important;
-    background: rgb(61 220 151 / 0.06);
+  .audit-diff > li.audit-diff-add {
+    border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+    background: color-mix(in srgb, var(--ok) 6%, transparent);
   }
   .audit-diff-add::before {
     content: "+ ";
@@ -2006,7 +2006,7 @@ html:has(.cx) {
   .audit-diff-del {
     color: var(--ink-muted);
     text-decoration: line-through;
-    text-decoration-color: rgb(255 107 143 / 0.7);
+    text-decoration-color: color-mix(in srgb, var(--danger) 70%, transparent);
   }
   .audit-diff-del::before {
     content: "− ";

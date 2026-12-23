@@ -9,9 +9,11 @@ import { PERSONALITY_PRESETS } from "@/lib/chat/personality";
 import { ANSWER_STYLE_OPTIONS } from "@/lib/chat/style";
 import type { WidgetImage } from "@/shared/widget-protocol";
 import { ReplySources } from "../ask/test/test-chat";
+import { causeAnchor } from "./client-logic";
 import { FixDialog } from "./fix-dialog";
 import { CAUSE_LABELS, FINDING_LABELS, plural } from "./labels";
 import { setOwnerVerdictAction, startAuditAction } from "./run-actions";
+import { useFocusLater } from "./use-focus-later";
 
 // Design: the latest audit is one panel. Its header strip carries the page's primary action (Run audit); a
 // ruled stat strip gives the counts in sodium numerals, with the comparison as a plain line beneath. Results
@@ -234,7 +236,9 @@ function ResultItem({
   const [fixing, setFixing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const cause = r.likelyCause && r.likelyCause !== "unclear" ? CAUSE_LABELS[r.likelyCause as Exclude<LikelyCause, "unclear">] : null;
+  const focusLater = useFocusLater();
+  const cause = r.likelyCause && r.likelyCause !== "unclear" ? (r.likelyCause as Exclude<LikelyCause, "unclear">) : null;
+  const fixButton = `fix-${r.id}`;
 
   const setVerdict = (v: "good" | "problem" | null) =>
     start(async () => {
@@ -309,13 +313,17 @@ function ResultItem({
               </li>
             ))}
           </ul>
-          {cause && <p className="field-hint">Likely cause: {cause}.</p>}
+          {cause && (
+            <p className="field-hint">
+              Likely cause: <a href={causeAnchor(cause)}>{CAUSE_LABELS[cause]}</a>.
+            </p>
+          )}
         </div>
       )}
 
       <div className="audit-actions">
         {r.verdict === "problem" && !fixing && !blocked && (
-          <button type="button" onClick={() => setFixing(true)}>
+          <button type="button" id={fixButton} onClick={() => setFixing(true)}>
             Suggest a fix
           </button>
         )}
@@ -347,7 +355,18 @@ function ResultItem({
         </p>
       )}
 
-      {fixing && <FixDialog siteId={siteId} resultId={r.id} answer={r.answer} levers={levers} onClose={() => setFixing(false)} />}
+      {fixing && (
+        <FixDialog
+          siteId={siteId}
+          resultId={r.id}
+          answer={r.answer}
+          levers={levers}
+          onClose={() => {
+            setFixing(false);
+            focusLater(fixButton);
+          }}
+        />
+      )}
 
       <details className="audit-shaped" open={showShaped}>
         <summary>What shaped this answer</summary>

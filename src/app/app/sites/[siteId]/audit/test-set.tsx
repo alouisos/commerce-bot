@@ -1,16 +1,19 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import type { CaseInput } from "@/lib/audit/cases";
 import type { AuditTurn } from "@/lib/audit/types";
 import { archiveCaseAction, saveCasesAction, updateCaseAction } from "./case-actions";
+import { historyComplete } from "./client-logic";
 import { ORIGIN_LABELS, plural } from "./labels";
 import { suggestCasesAction } from "./suggest-actions";
+import { useFocusLater } from "./use-focus-later";
 
 // Design: the saved questions are a plain ruled list (question first, what a good answer must do beneath in
 // subtle ink, a small origin badge). Adding, editing and reviewing suggestions all open the same editor in
 // place. While the list is empty, "Suggest questions" is the page's one primary action; afterwards Run audit
-// is, so both list actions drop to the outlined button.
+// is, so both list actions drop to the outlined button. An editor takes focus at its heading when it opens and
+// gives it back to the button that opened it when it closes.
 
 export type CaseView = {
   id: string;
@@ -46,8 +49,17 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
   const [suggestions, setSuggestions] = useState<{ input: CaseInput; keep: boolean }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const focusLater = useFocusLater();
   const room = maxCases - cases.length;
   const empty = cases.length === 0;
+  const closeAdd = () => {
+    setMode("list");
+    focusLater("audit-add-question");
+  };
+  const closeEdit = (caseId: string) => {
+    setEditing(null);
+    focusLater(`audit-edit-${caseId}`);
+  };
 
   const suggest = () =>
     start(async () => {
@@ -85,6 +97,7 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
           <div className="audit-actions">
             <button
               type="button"
+              id="audit-suggest-questions"
               className={empty ? "btn-primary" : undefined}
               onClick={suggest}
               disabled={pending || blocked || room <= 0}
@@ -92,7 +105,7 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
             >
               {pending ? "Suggesting…" : "Suggest questions"}
             </button>
-            <button type="button" onClick={() => setMode("add")} disabled={pending || room <= 0}>
+            <button type="button" id="audit-add-question" onClick={() => setMode("add")} disabled={pending || room <= 0}>
               Add a question
             </button>
             {room <= 0 && <p className="field-hint">The test set is full. Archive a question to add another.</p>}
@@ -111,10 +124,10 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
             initial={{ history: [], question: "", expectation: "", origin: "owner", pageSourceId: null }}
             pages={pages}
             messageMax={messageMax}
-            onCancel={() => setMode("list")}
+            onCancel={closeAdd}
             onSave={async (input) => {
               const out = await saveCasesAction(siteId, [input]);
-              if (!out.error) setMode("list");
+              if (!out.error) closeAdd();
               return out.error ?? null;
             }}
           />
@@ -128,7 +141,10 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
             room={room}
             pages={pages}
             messageMax={messageMax}
-            onDone={() => setMode("list")}
+            onDone={() => {
+              setMode("list");
+              focusLater("audit-suggest-questions");
+            }}
           />
         )}
 
@@ -142,10 +158,10 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
                     initial={toInput(c)}
                     pages={pages}
                     messageMax={messageMax}
-                    onCancel={() => setEditing(null)}
+                    onCancel={() => closeEdit(c.id)}
                     onSave={async (input) => {
                       const out = await updateCaseAction(siteId, c.id, input);
-                      if (!out.error) setEditing(null);
+                      if (!out.error) closeEdit(c.id);
                       return out.error ?? null;
                     }}
                   />
@@ -153,7 +169,13 @@ export function TestSet({ siteId, cases, pages, maxCases, messageMax, blocked }:
                   <div className="audit-case">
                     <CaseSummary c={c} pages={pages} />
                     <div className="audit-actions">
-                      <button type="button" className="btn-sm" onClick={() => setEditing(c.id)} disabled={pending}>
+                      <button
+                        type="button"
+                        id={`audit-edit-${c.id}`}
+                        className="btn-sm"
+                        onClick={() => setEditing(c.id)}
+                        disabled={pending}
+                      >
                         Edit<span className="sr-only"> question: {c.question}</span>
                       </button>
                       <button type="button" className="btn-sm btn-danger-quiet" onClick={() => archive(c.id)} disabled={pending}>
@@ -186,7 +208,7 @@ function CaseSummary({ c, pages }: { c: CaseInput; pages: Page[] }) {
   );
 }
 
-function SuggestionReview({
+export function SuggestionReview({
   siteId,
   suggestions,
   setSuggestions,
@@ -206,7 +228,12 @@ function SuggestionReview({
   const [editing, setEditing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const focusLater = useFocusLater();
   const kept = suggestions.filter((s) => s.keep);
+  const closeEdit = (i: number) => {
+    setEditing(null);
+    focusLater(`audit-suggestion-edit-${i}`);
+  };
 
   const save = () =>
     start(async () => {
@@ -238,10 +265,10 @@ function SuggestionReview({
                 pages={pages}
                 messageMax={messageMax}
                 saveLabel="Done"
-                onCancel={() => setEditing(null)}
+                onCancel={() => closeEdit(i)}
                 onSave={async (input) => {
                   setSuggestions(suggestions.map((x, j) => (j === i ? { ...x, input } : x)));
-                  setEditing(null);
+                  closeEdit(i);
                   return null;
                 }}
               />
@@ -254,10 +281,10 @@ function SuggestionReview({
                   checked={s.keep}
                   onChange={(e) => setSuggestions(suggestions.map((x, j) => (j === i ? { ...x, keep: e.target.checked } : x)))}
                 />
-                <span className="sr-only">Keep</span>
+                <span className="sr-only">Keep: {s.input.question}</span>
               </label>
               <CaseSummary c={s.input} pages={pages} />
-              <button type="button" className="btn-sm" onClick={() => setEditing(i)}>
+              <button type="button" id={`audit-suggestion-edit-${i}`} className="btn-sm" onClick={() => setEditing(i)}>
                 Edit<span className="sr-only"> suggestion: {s.input.question}</span>
               </button>
             </li>
@@ -297,7 +324,7 @@ function SuggestionReview({
 }
 
 /** One question with its earlier messages, what a good answer must do and the page it is asked on. */
-function CaseEditor({
+export function CaseEditor({
   title,
   initial,
   pages,
@@ -322,7 +349,13 @@ function CaseEditor({
   const [pageSourceId, setPageSourceId] = useState(initial.pageSourceId ?? "");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const nextRole: AuditTurn["role"] = history.length % 2 === 0 ? "user" : "assistant";
+  const complete = historyComplete(history);
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
 
   const save = () =>
     start(async () => {
@@ -333,14 +366,14 @@ function CaseEditor({
 
   return (
     <div className="audit-editor" role="group" aria-labelledby={`${id}-title`}>
-      <h4 id={`${id}-title`} className="audit-fix-title">
+      <h4 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="audit-fix-title">
         {title}
       </h4>
       <fieldset className="flex flex-col gap-2">
         <legend>Earlier messages (optional)</legend>
         <p className="field-hint">
-          For a question asked partway through a conversation. They alternate, starting with the visitor, up to{" "}
-          {MAX_TURNS}.
+          For a question asked partway through a conversation. They alternate, starting with the visitor and ending
+          with the bot&apos;s reply, up to {MAX_TURNS}.
         </p>
         {history.map((t, i) => (
           <div key={i} className="field">
@@ -400,6 +433,11 @@ function CaseEditor({
           ))}
         </select>
       </div>
+      {!complete && (
+        <p id={`${id}-incomplete`} className="field-hint">
+          The earlier messages must end with the bot&apos;s reply: add it, or remove the last message.
+        </p>
+      )}
       {error && (
         <p role="alert" className="settings-error">
           <span className="lamp lamp-crit" aria-hidden="true" />
@@ -407,7 +445,14 @@ function CaseEditor({
         </p>
       )}
       <div className="audit-actions">
-        <button type="button" className="btn-primary" onClick={save} disabled={pending} aria-busy={pending || undefined}>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={save}
+          disabled={pending || !complete}
+          aria-describedby={complete ? undefined : `${id}-incomplete`}
+          aria-busy={pending || undefined}
+        >
           {pending ? "Saving…" : saveLabel}
         </button>
         <button type="button" className="btn-ghost" onClick={onCancel} disabled={pending}>

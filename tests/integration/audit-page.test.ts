@@ -23,6 +23,7 @@ import { createCases, type CaseInput } from "@/lib/audit/cases";
 import { AUDIT_ERRORS } from "@/lib/audit/gate";
 import type { LeverSnapshot } from "@/lib/audit/types";
 import AuditPage from "@/app/app/sites/[siteId]/audit/page";
+import { CaseEditor, SuggestionReview } from "@/app/app/sites/[siteId]/audit/test-set";
 import { resetDb } from "../helpers/db";
 import { makeAccount, makeMembership, makeSite, makeUser } from "../helpers/factories";
 
@@ -86,7 +87,8 @@ describe("the audit page", () => {
   it("empty site shows how to start: suggest or add questions", async () => {
     const { site } = await setup();
     const html = await render(site.id);
-    expect(html).toContain("Audit");
+    expect(html).toContain('<h2 class="text-2xl">Audit</h2>');
+    expect(html).toContain("let an AI reviewer flag answers");
     expect(html).toContain("Suggest questions");
     expect(html).toContain("Add a question");
     expect(html).toContain("No saved questions yet");
@@ -153,6 +155,8 @@ describe("the audit page", () => {
     expect(html).toContain("Claude Haiku 5.5");
     expect(html).toContain('href="#lever-guardrails"');
     expect(html).toContain("What the assistant was given (2)");
+    // The likely cause links to the lever behind it.
+    expect(html).toContain('Likely cause: <a href="#lever-guardrails">your guardrails</a>.');
     expect(html).toContain("Shampoo, mask, oil.");
     // Verdict override and the fix entry point.
     expect(html).toContain("This is fine");
@@ -202,12 +206,16 @@ describe("the audit page", () => {
       before: "Never mention discounts.",
       after: "Never mention discounts.\nRecommend the care routine for healthy hair.",
     });
+    await db.insert(auditChanges).values({ siteId: site.id, userId: owner.id, lever: "chatModel", before: null, after: "claude-haiku-5-5" });
     const html = await render(site.id);
     expect(html).toContain("Recent changes");
     expect(html).toContain("Undo");
     expect(html).toContain('id="lever-guardrails"');
     expect(html).toContain("/ 2,000");
     expect(html).toContain("Add a fact");
+    expect(html).toContain('id="add-fact"');
+    // A site that was on the server's default model reads so, not "none".
+    expect(html).toContain("Model: the default model → Claude Haiku 5.5");
   });
 
   it("another user's site is not found", async () => {
@@ -215,5 +223,50 @@ describe("the audit page", () => {
     const stranger = await makeUser();
     current.user = { id: stranger.id, email: stranger.email, emailVerified: true };
     await expect(render(site.id)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});
+
+describe("the question editors", () => {
+  const editor = (history: CaseInput["history"]) =>
+    renderToStaticMarkup(
+      createElement(CaseEditor, {
+        title: "Add a question",
+        initial: caseInput("Which shampoo?", { history }),
+        pages: [],
+        messageMax: 2000,
+        onSave: async () => null,
+        onCancel: () => {},
+      }),
+    );
+
+  it("asks for earlier messages that end with the bot's reply, and won't save until they do", () => {
+    const odd = editor([{ role: "user", content: "Do I need the whole range?" }]);
+    expect(odd.replace(/\s+/g, " ")).toContain("starting with the visitor and ending with the bot&#x27;s reply, up to 6.");
+    expect(odd).toContain("The earlier messages must end with the bot&#x27;s reply: add it, or remove the last message.");
+    expect(odd).toMatch(/<button type="button" class="btn-primary" disabled=""[^>]*>Save question<\/button>/);
+    expect(odd).toContain("Add the bot&#x27;s reply");
+
+    const even = editor([
+      { role: "user", content: "Do I need the whole range?" },
+      { role: "assistant", content: "Have you coloured your hair?" },
+    ]);
+    expect(even).not.toContain("The earlier messages must end");
+    expect(even).toMatch(/<button type="button" class="btn-primary"[^>]*>Save question<\/button>/);
+    expect(even).not.toMatch(/disabled=""[^>]*>Save question/);
+  });
+
+  it("names each suggestion's Keep checkbox after its question", () => {
+    const html = renderToStaticMarkup(
+      createElement(SuggestionReview, {
+        siteId: "00000000-0000-4000-8000-000000000000",
+        suggestions: [{ input: caseInput("Do you ship to Crete?"), keep: true }],
+        setSuggestions: () => {},
+        room: 50,
+        pages: [],
+        messageMax: 2000,
+        onDone: () => {},
+      }),
+    );
+    expect(html).toContain('<span class="sr-only">Keep: Do you ship to Crete?</span>');
   });
 });
