@@ -1,8 +1,16 @@
 import { expect, test } from "@playwright/test";
+import { APP_PORT } from "./app-port";
 import { E2E_OWNER_EMAIL, E2E_OWNER_PASSWORD } from "./seed";
 
-// The app runs on its own port (E2E_APP_PORT, default 3000); the page's baseURL is the fixture site's.
-const APP = `http://localhost:${process.env.E2E_APP_PORT ?? "3000"}`;
+// Opt-in: this spec starts a pg-boss worker, which shares the dev database. Run it with
+//   E2E_AUDIT=1 [E2E_APP_PORT=3100] CHROMIUM_PATH=... npx playwright test tests/e2e/audit.spec.ts
+// It uses the database named by DATABASE_URL (default: the dev DB on :5433), which must be migrated
+// (`npm run db:migrate`), and no other worker may be running on that database.
+
+// The app runs on its own port; the page's baseURL is the fixture site's.
+const APP = `http://localhost:${APP_PORT}`;
+
+test.skip(process.env.E2E_AUDIT !== "1", "Set E2E_AUDIT=1 to run: it starts a worker on the dev database.");
 
 test("audit: suggest, save, run, fix, apply, undo", async ({ page }) => {
   test.setTimeout(120_000);
@@ -72,4 +80,5 @@ test("audit: suggest, save, run, fix, apply, undo", async ({ page }) => {
   await expect(changes.getByText("Only recommend colour-care products to visitors whose hair is coloured.")).toBeVisible();
   await changes.getByRole("button", { name: "Undo" }).click();
   await expect(changes.getByText("Undone")).toBeVisible();
+  await expect(page.getByLabel(/^Guardrails/)).not.toHaveValue(/colour-care/);
 });

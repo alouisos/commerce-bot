@@ -1,9 +1,10 @@
 import { defineConfig } from "@playwright/test";
+import { APP_PORT } from "./tests/e2e/app-port";
 
 const databaseUrl = process.env.DATABASE_URL ?? "postgres://concierge:concierge@localhost:5433/concierge";
 process.env.DATABASE_URL = databaseUrl;
 // The app's port; override when something else already uses 3000. The widget fixture pages assume the default.
-const appPort = process.env.E2E_APP_PORT ?? "3000";
+const appPort = APP_PORT;
 const env = {
   DATABASE_URL: databaseUrl,
   APP_URL: `http://localhost:${appPort}`,
@@ -39,13 +40,18 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       env,
     },
-    {
-      // Runs queued jobs (the audit run) against the same database.
-      command: "npm run worker",
-      wait: { stdout: /\[worker\] started/ },
-      timeout: 120_000,
-      reuseExistingServer: false,
-      env,
-    },
+    // Opt-in (E2E_AUDIT=1): the worker shares the dev database, schedules cron jobs and drains queued jobs.
+    ...(process.env.E2E_AUDIT === "1"
+      ? [
+          {
+            // Runs queued jobs (the audit run) against the same database.
+            command: "npm run worker",
+            wait: { stdout: /\[worker\] started/ },
+            timeout: 120_000,
+            reuseExistingServer: false,
+            env,
+          },
+        ]
+      : []),
   ],
 });
