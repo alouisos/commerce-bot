@@ -3,19 +3,15 @@
 // lead or suggestion rows and no conversation quota; only the AI cost is metered, to the owner AI budget.
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { accounts, kbChunks, kbSources, sites } from "@/db/schema";
-import { chosenModel, isModelChoice } from "@/lib/ai/models";
+import { accounts, kbSources, sites } from "@/db/schema";
+import { isModelChoice } from "@/lib/ai/models";
 import { costMicros } from "@/lib/ai/pricing";
-import { normalizeUrl } from "@/lib/crawl/discover";
-import { env } from "@/lib/env";
 import { ownerAiBlocked, recordModelUsage } from "@/lib/usage/meter";
 import { hit } from "@/lib/usage/rate-limit";
-import { isUuid } from "@/lib/widget/conversation";
-import { LIMITS, type PageContext, type WidgetImage } from "@/shared/widget-protocol";
-import { generateAnswer, imageEntries, type AnswerSite } from "./answer";
+import { LIMITS, type WidgetImage } from "@/shared/widget-protocol";
+import { answerAsVisitor, PASSAGE_MAX } from "./answer-as-visitor";
 import { ModelEmptyReplyError } from "./model";
-import { pageSection } from "./prompt";
-import { isWebsitePage, toSourceWeight, type SourceWeight } from "./sources";
+import { toSourceWeight, type SourceWeight } from "./sources";
 import { toAnswerStyle, type AnswerStyle } from "./style";
 
 export type TestTurn = { role: "user" | "assistant"; content: string };
@@ -49,19 +45,9 @@ export type TestReply = {
   costMicros: number;
 };
 
-/** Same as the live chat's history. */
-const HISTORY_TURNS = 20;
 const PER_HOUR = 60;
 const PAGE_LIST_MAX = 500;
-/**
- * Passages go back to the page with each reply. Knowledge chunks are at most 3,200 characters and page text
- * 4,000, so this cuts only an unusually long PAGE section.
- */
-export const PASSAGE_MAX = 5_000;
-
-function passage(text: string): TestPassage {
-  return text.length > PASSAGE_MAX ? { passage: text.slice(0, PASSAGE_MAX), truncated: true } : { passage: text, truncated: false };
-}
+export { PASSAGE_MAX };
 
 export const TEST_CHAT_ERRORS = {
   empty: "Type a message.",
@@ -81,61 +67,6 @@ export async function testChatPages(siteId: string): Promise<{ id: string; title
     .orderBy(asc(kbSources.url))
     .limit(PAGE_LIST_MAX);
   return rows.flatMap((r) => (r.url ? [{ id: r.id, title: r.title, url: r.url }] : []));
-}
-
-/** A crawled page as the widget would describe it: its address, title and (from the crawl) its text. */
-async function crawledPageContext(siteId: string, where: { id: string } | { url: string }): Promise<PageContext | null> {
-  const [source] = await db
-    .select({ id: kbSources.id, url: kbSources.url, title: kbSources.title })
-    .from(kbSources)
-    .where(
-      and(
-        eq(kbSources.siteId, siteId),
-        eq(kbSources.kind, "page"),
-        eq(kbSources.status, "ready"),
-        eq(kbSources.excluded, false),
-        "id" in where ? eq(kbSources.id, where.id) : eq(kbSources.url, where.url),
-      ),
-    )
-    .limit(1);
-  if (!source?.url) return null;
-  const chunks = await db
-    .select({ content: kbChunks.content })
-    .from(kbChunks)
-    .where(eq(kbChunks.sourceId, source.id))
-    .orderBy(asc(kbChunks.ordinal));
-  return {
-    url: source.url,
-    title: source.title,
-    lang: null,
-    headings: [],
-    visibleText: chunks.map((c) => c.content).join("\n\n").slice(0, LIMITS.visibleTextMaxChars),
-    product: null,
-    kind: "url" in where ? "home" : "other",
-  };
-}
-
-/** The page the visitor is pretended to be on: the chosen crawled page, else the home page. */
-async function testPage(site: { id: string; name: string; baseUrl: string }, pageId: string | null): Promise<PageContext | null> {
-  if (pageId) return isUuid(pageId) ? crawledPageContext(site.id, { id: pageId }) : null;
-  const home = normalizeUrl(new URL(site.baseUrl).origin + "/");
-  const crawled = home ? await crawledPageContext(site.id, { url: home }) : null;
-  return (
-    crawled ?? { url: site.baseUrl, title: site.name, lang: null, headings: [], visibleText: "", product: null, kind: "home" }
-  );
-}
-
-/** Earlier turns, alternating and starting with the owner, as the live chat keeps them. */
-function cleanHistory(history: TestTurn[]): TestTurn[] {
-  const out: TestTurn[] = [];
-  for (const t of history.slice(-HISTORY_TURNS)) {
-    const content = t.content.trim().slice(0, 20_000);
-    if (!content) continue;
-    if (out.length === 0 && t.role !== "user") continue;
-    if (out.at(-1)?.role === t.role) out[out.length - 1] = { role: t.role, content };
-    else out.push({ role: t.role, content });
-  }
-  return out;
 }
 
 /**
@@ -174,23 +105,20 @@ export async function testChat(
   if (await ownerAiBlocked(account, now)) return { error: TEST_CHAT_ERRORS.blocked };
   if (!(await hit(`testchat:user:${input.userId}`, PER_HOUR, 60 * 60, now))) return { error: TEST_CHAT_ERRORS.rate };
 
-  const page = await testPage(site, input.pageId ?? null);
-  if (!page) return { error: TEST_CHAT_ERRORS.page };
   const sourceWeight =
-    input.sourceWeight === null || input.sourceWeight === undefined ? toSourceWeight(site.sourceWeight) : toSourceWeight(input.sourceWeight);
-  const answerStyle = toAnswerStyle(input.answerStyle ?? site.answerStyle);
-  const model = chosenModel(isModelChoice(input.model) ? input.model : site.chatModel, env.CHAT_MODEL);
+    input.sourceWeight === null || input.sourceWeight === undefined ? undefined : toSourceWeight(input.sourceWeight);
 
-  let answer;
+  let answered;
   try {
-    answer = await generateAnswer(site satisfies AnswerSite, {
+    answered = await answerAsVisitor(site, {
       message,
-      page,
-      history: cleanHistory(input.history),
-      visit: { summary: null, startedFrom: null },
-      sourceWeight,
-      answerStyle,
-      model,
+      history: input.history,
+      pageId: input.pageId ?? null,
+      overrides: {
+        ...(sourceWeight === undefined ? {} : { sourceWeight }),
+        ...(input.answerStyle ? { answerStyle: toAnswerStyle(input.answerStyle) } : {}),
+        ...(isModelChoice(input.model) ? { chatModel: input.model } : {}),
+      },
     });
   } catch (err) {
     console.error("test chat model error", { siteId: site.id }, err);
@@ -202,31 +130,9 @@ export async function testChat(
     }
     return { error: TEST_CHAT_ERRORS.failed };
   }
-  await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", model: answer.model, usage: answer.usage, now });
-  if (answer.searchUsage) await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", ...answer.searchUsage, now });
-
-  // What each source put in front of the model: its KNOWLEDGE text (the hit's content, exactly as passed),
-  // and for an image the caption listed under IMAGES. The same hits and helpers built the model's context.
-  const best = Math.max(0, ...answer.hits.map((h) => h.score));
-  const captions = new Map(imageEntries(answer.hits).map((i) => [i.id, i.caption]));
-  const sources: TestSource[] = answer.hits.map((h) => ({
-    title: h.title,
-    url: h.url,
-    origin: isWebsitePage(h.kind) ? "website" : "knowledge",
-    score: h.score,
-    relative: best > 0 ? h.score / best : 0,
-    ...passage(h.content),
-    ...(captions.has(h.sourceId) ? { imageCaption: captions.get(h.sourceId) } : {}),
-  }));
-  return {
-    answer: answer.text,
-    followUps: answer.followUps,
-    images: answer.images,
-    sources,
-    page: { title: page.title, url: page.url, ...passage(pageSection(page)) },
-    sourceWeight,
-    answerStyle,
-    model: answer.model,
-    costMicros: costMicros(answer.model, answer.usage),
-  };
+  if ("error" in answered) return { error: TEST_CHAT_ERRORS.page };
+  const { reply, usage, searchUsage } = answered;
+  await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", model: reply.model, usage, now });
+  if (searchUsage) await recordModelUsage({ accountId: account.id, siteId: site.id, kind: "test_chat", ...searchUsage, now });
+  return { ...reply, costMicros: costMicros(reply.model, usage) };
 }

@@ -15,6 +15,7 @@ import { buildContext, buildSystemPrompt, type VisitContext } from "./prompt";
 import { rewriteQuery } from "./rewrite";
 import { toSourceWeight, type SourceWeight } from "./sources";
 import { toAnswerStyle, type AnswerStyle } from "./style";
+import type { Personality } from "./personality";
 
 
 const QUERY_EARLIER_MESSAGES = 2;
@@ -53,6 +54,14 @@ export type AnswerRequest = {
   answerStyle?: AnswerStyle;
   /** Overrides the site's chat model for this reply only (the owner's test chat). */
   model?: string;
+  /** Overrides the site's shop rules for this reply only (audits and fix previews). */
+  guardrails?: string;
+  /** Overrides the site's personality preset for this reply only. */
+  personality?: Personality;
+  /** Overrides the site's personality notes for this reply only. */
+  personalityNotes?: string;
+  /** Knowledge-base notes put first in KNOWLEDGE for this reply only (a fix preview); they appear in `hits`. */
+  extraPassages?: { title: string; content: string }[];
 };
 
 export type Answer = {
@@ -90,7 +99,7 @@ export async function generateAnswer(
   // Mid-conversation the passages are judged against the message put as a standalone question; it is
   // written while the search reads its candidates.
   const rewrite = rewriteQuery(req.message, req.history);
-  const [hits, catalogue, rewritten] = await Promise.all([
+  const [found, catalogue, rewritten] = await Promise.all([
     searchKnowledge(site.id, query, READ_K, undefined, {
       ...READ_KNOWLEDGE,
       weight,
@@ -100,10 +109,27 @@ export async function generateAnswer(
     productCatalogue(site.id, language),
     rewrite,
   ]);
+  const extra: KnowledgeHit[] = (req.extraPassages ?? []).map((p, i) => ({
+    sourceId: `extra-passage-${i}`,
+    kind: "text",
+    title: p.title,
+    caption: null,
+    url: null,
+    content: p.content,
+    score: 1,
+  }));
+  const hits = [...extra, ...found];
   const imageHits = imageEntries(hits);
   const reply = streamModelReply({
     system: buildSystemPrompt(
-      { ...site, sourceWeight: weight, answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle) },
+      {
+        ...site,
+        sourceWeight: weight,
+        answerStyle: req.answerStyle ?? toAnswerStyle(site.answerStyle),
+        guardrails: req.guardrails ?? site.guardrails,
+        personality: req.personality ?? site.personality,
+        personalityNotes: req.personalityNotes ?? site.personalityNotes,
+      },
       catalogue,
     ),
     history: req.history,
