@@ -7,6 +7,7 @@ import { PERSONALITIES, PERSONALITY_NOTES_MAX } from "@/lib/chat/personality";
 import { ANSWER_STYLES } from "@/lib/chat/style";
 import { ValidationError } from "@/lib/errors";
 import { imageSize, sniffImageType } from "@/lib/files";
+import { isAccountMemberEmail } from "@/lib/leads";
 import { planStatus } from "@/lib/plans";
 import { clearPromptCache } from "@/lib/prompts/cache";
 import { emailLogoKey, getStorage, greetingImageKey } from "@/lib/storage";
@@ -144,6 +145,16 @@ export async function updateBookingSettings(siteId: string, input: unknown): Pro
   const s = parsed.data;
   if (s.purpose === "booking" && s.clinicPhone === "") {
     throw new ValidationError("Add the clinic's phone number before turning on booking mode.");
+  }
+  // Only a member of the account may receive requests and be the visitor's Reply-To: the site owner can't
+  // point the platform's emails at an arbitrary address.
+  if (s.bookingsEmail !== "") {
+    const [site] = await db.select({ accountId: sites.accountId }).from(sites).where(eq(sites.id, siteId));
+    if (!site || !(await isAccountMemberEmail(site.accountId, s.bookingsEmail))) {
+      throw new ValidationError(
+        "The bookings email must belong to a member of this account. Invite the person first, then use their email.",
+      );
+    }
   }
   await db
     .update(sites)

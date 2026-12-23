@@ -1,17 +1,21 @@
 // An appointment request from a booking-mode site's form: saved, then emailed to the clinic and the visitor.
-import { and, eq, gt, ne } from "drizzle-orm";
+import { and, count, eq, gt, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { bookings, type Booking } from "@/db/schema";
-import { clinicEmail, bookingLanguage, siteBookingLanguage, visitorEmail } from "@/lib/bookings/emails";
+import { clinicEmail, bookingLanguage, visitorEmail } from "@/lib/bookings/emails";
 import { bookingInputSchema } from "@/lib/bookings/input";
 import { sendEmail } from "@/lib/email";
-import { ownerEmails } from "@/lib/leads";
+import { isAccountMemberEmail, ownerEmails } from "@/lib/leads";
 import { hit } from "@/lib/usage/rate-limit";
 import { appBaseUrl } from "@/lib/widget/config";
 import { WidgetError, type WidgetSite } from "@/lib/widget/guard";
 
 /** A visitor gets at most one confirmation email per site in this window. */
 const VISITOR_EMAIL_WINDOW_MS = 24 * 3600_000;
+/** An earlier request still sending its confirmation this recently counts as sent: two quick requests get one. */
+const PENDING_WINDOW_MS = 2 * 60_000;
+/** Confirmations per site in a rolling day: the form can't be turned into a mass mailer. */
+const VISITOR_EMAILS_PER_SITE_PER_DAY = 100;
 
 /**
  * Validates, rate-limits and saves the request. `sent` is the delivery of both emails: callers don't await it
@@ -44,7 +48,8 @@ export async function createBooking(
       email: input.email,
       phone: input.phone,
       bestTime: input.bestTime,
-      language: bookingLanguage(input.language, siteBookingLanguage(site)),
+      // The form shows Greek or English copy; the email is in the language the visitor read.
+      language: bookingLanguage(input.language, "en"),
       createdAt: now,
     })
     .returning();
@@ -54,7 +59,10 @@ export async function createBooking(
   return { id: row.id, sent };
 }
 
-async function deliver(site: WidgetSite, booking: Booking, now: Date): Promise<void> {
+async function deliver(widgetSite: WidgetSite, booking: Booking, now: Date): Promise<void> {
+  // The bookings email is used only while it still belongs to a member of the account; otherwise the owners.
+  const member = widgetSite.bookingsEmail ? await isAccountMemberEmail(widgetSite.accountId, widgetSite.bookingsEmail) : false;
+  const site = member ? widgetSite : { ...widgetSite, bookingsEmail: null };
   const clinicEmailStatus = await sendClinic(site, booking);
   await db.update(bookings).set({ clinicEmailStatus }).where(eq(bookings.id, booking.id));
   const visitorEmailStatus = await sendVisitor(site, booking, now);
@@ -93,12 +101,33 @@ async function sendVisitor(site: WidgetSite, booking: Booking, now: Date): Promi
           eq(bookings.siteId, site.id),
           eq(bookings.email, booking.email),
           ne(bookings.id, booking.id),
-          eq(bookings.visitorEmailStatus, "sent"),
-          gt(bookings.createdAt, new Date(now.getTime() - VISITOR_EMAIL_WINDOW_MS)),
+          or(
+            and(eq(bookings.visitorEmailStatus, "sent"), gt(bookings.createdAt, new Date(now.getTime() - VISITOR_EMAIL_WINDOW_MS))),
+            // An earlier request whose confirmation is on its way. Only earlier ones, so one of the two is sent.
+            and(
+              eq(bookings.visitorEmailStatus, "pending"),
+              gt(bookings.createdAt, new Date(now.getTime() - PENDING_WINDOW_MS)),
+              or(
+                lt(bookings.createdAt, booking.createdAt),
+                and(eq(bookings.createdAt, booking.createdAt), sql`${bookings.id} < ${booking.id}`),
+              ),
+            ),
+          ),
         ),
       )
       .limit(1);
     if (recent) return "skipped";
+    const [{ n }] = await db
+      .select({ n: count() })
+      .from(bookings)
+      .where(
+        and(
+          eq(bookings.siteId, site.id),
+          eq(bookings.visitorEmailStatus, "sent"),
+          gt(bookings.createdAt, new Date(now.getTime() - VISITOR_EMAIL_WINDOW_MS)),
+        ),
+      );
+    if (n >= VISITOR_EMAILS_PER_SITE_PER_DAY) return "skipped";
     await sendEmail({ to: booking.email, ...visitorEmail(site, booking), fromName: site.name });
     return "sent";
   } catch (err) {

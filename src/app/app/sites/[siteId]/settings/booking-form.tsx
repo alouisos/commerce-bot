@@ -47,7 +47,7 @@ export function BookingForm({ siteId, initial }: { siteId: string; initial: Init
           </div>
         </div>
         <p id="bookings-email-help" className="field-hint">
-          Leave the email empty to send requests to everyone on the account.
+          Use the email of a member of this account. Leave it empty to send requests to the account owners.
         </p>
         <div className="field">
           <label htmlFor="clinic-address">Clinic address</label>

@@ -40,6 +40,8 @@ async function bookingSite(over: Parameters<typeof makeSite>[1] = {}): Promise<W
   const account = await makeAccount();
   const owner = await makeUser("owner@clinic.test");
   await makeMembership(account.id, owner.id, "owner");
+  // The bookings email must belong to a member of the account.
+  await makeMembership(account.id, (await makeUser("desk@clinic.test")).id, "admin");
   const s = await makeSite(account.id, {
     name: "Smile Dental",
     purpose: "booking",
@@ -131,10 +133,11 @@ describe("createBooking", () => {
     expect(byTo("maria@example.com")[0].text).toMatch(/call you soon/i);
   });
 
-  it("stores an unknown language as the site's default", async () => {
+  it("stores and writes English for any language but Greek, even on a Greek site (the form was in English)", async () => {
     const site = await bookingSite({ defaultLanguage: "el" });
-    await (await createBooking(site, body({ language: "fr" }), "1.2.3.4")).sent;
-    expect((await listBookings(site.id))[0].language).toBe("el");
+    await (await createBooking(site, body({ language: "de" }), "1.2.3.4")).sent;
+    expect((await listBookings(site.id))[0].language).toBe("en");
+    expect(byTo("maria@example.com")[0].text).toMatch(/call you soon/i);
   });
 
   it("skips the visitor email for a second request from the same address within a day", async () => {
@@ -150,6 +153,45 @@ describe("createBooking", () => {
     expect(sent.map((m) => m.to)).toEqual(["desk@clinic.test"]);
     const [row] = await db.select().from(bookings).where(eq(bookings.id, second.id));
     expect(row).toMatchObject({ clinicEmailStatus: "sent", visitorEmailStatus: "skipped" });
+  });
+
+  it("sends one confirmation for two quick requests from the same address", async () => {
+    const site = await bookingSite();
+    // A slow provider: the second request's check runs while the first confirmation is still being sent.
+    setProviderForTests({ send: async (m) => (await new Promise((r) => setTimeout(r, 50)), sent.push(m), { id: "re_1" }) });
+    const a = await createBooking(site, body(), "1.2.3.4");
+    const b = await createBooking(site, body(), "1.2.3.4");
+    await Promise.all([a.sent, b.sent]);
+    expect(byTo("maria@example.com")).toHaveLength(1);
+    expect(byTo("desk@clinic.test")).toHaveLength(2);
+    const statuses = (await db.select().from(bookings)).map((r) => r.visitorEmailStatus).sort();
+    expect(statuses).toEqual(["sent", "skipped"]);
+  });
+
+  it("sends at most 100 confirmations per site in a rolling day, then skips", async () => {
+    const site = await bookingSite();
+    const now = new Date();
+    const old = { siteId: site.id, name: "X", phone: "+30 694 123 4567", language: "en", visitorEmailStatus: "sent" as const };
+    await db.insert(bookings).values(
+      Array.from({ length: 99 }, (_, i) => ({ ...old, email: `v${i}@x.test`, createdAt: new Date(now.getTime() - 23 * 3600_000) })),
+    );
+    await db.insert(bookings).values({ ...old, email: "older@x.test", createdAt: new Date(now.getTime() - 25 * 3600_000) });
+    const hundredth = await createBooking(site, body({ email: "a@x.test" }), "1.2.3.4", { now });
+    await hundredth.sent;
+    const over = await createBooking(site, body({ email: "b@x.test" }), "1.2.3.4", { now });
+    await over.sent;
+    expect(byTo("a@x.test")).toHaveLength(1);
+    expect(byTo("b@x.test")).toHaveLength(0);
+    expect(byTo("desk@clinic.test")).toHaveLength(2);
+    const [row] = await db.select().from(bookings).where(eq(bookings.id, over.id));
+    expect(row).toMatchObject({ clinicEmailStatus: "sent", visitorEmailStatus: "skipped" });
+  });
+
+  it("emails the owners instead, with no Reply-To, when the bookings email is no longer a member", async () => {
+    const site = await bookingSite({ bookingsEmail: "gone@clinic.test" });
+    await (await createBooking(site, body(), "1.2.3.4")).sent;
+    expect(sent.map((m) => m.to).sort()).toEqual(["maria@example.com", "owner@clinic.test"]);
+    expect(header(byTo("maria@example.com")[0], "Reply-To")).toBeUndefined();
   });
 
   it("emails the visitor again after a day", async () => {
