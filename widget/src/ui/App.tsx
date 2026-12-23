@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { StoredMessage, WidgetConfig } from "../../../src/shared/widget-protocol";
-import { fetchConversation, sendChat, sendLead, sendSubscribe } from "../api";
+import { fetchConversation, sendBooking, sendChat, sendLead, sendSubscribe } from "../api";
 import { onColor } from "../color";
 import { consentReplies } from "../consent-timing";
 import { collectPageContext } from "../page-context";
@@ -328,6 +328,14 @@ export function App({
     setConsent("closed");
   }, [store, testMode, silence]);
 
+  const book = useCallback(
+    async (v: { name: string; email: string; phone: string; bestTime: string }) => {
+      const { sid } = getSession(store);
+      await sendBooking(apiBase, { key: siteKey, sid, ...v, language: config.language, ...withTest(testKey) });
+    },
+    [apiBase, siteKey, store, config.language, testKey],
+  );
+
   const exitTest = useCallback(() => {
     clearTestKey(store);
     reload();
@@ -405,6 +413,7 @@ export function App({
           onFollowLink={() => markReopen(store)}
           onClose={closePanel}
           onExitTest={testMode ? exitTest : null}
+          onBooking={config.booking ? book : null}
           consent={offerConsent ? { done: consent === "thanks", onYes: consentYes, onNo: consentNo } : null}
         />
       )}

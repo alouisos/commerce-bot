@@ -3,6 +3,7 @@ import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { LIMITS, type WidgetConfig, type WidgetImage } from "../../../src/shared/widget-protocol";
 import { renderMessage } from "../render";
+import { BookingForm, type BookingValues } from "./BookingForm";
 import { ConsentCard } from "./ConsentCard";
 import { FallbackForm } from "./FallbackForm";
 import { growSheet, previewText, shrinkSheet, type Sheet } from "./sheet";
@@ -49,6 +50,7 @@ export function Panel({
   onFollowLink,
   onClose,
   onExitTest,
+  onBooking,
   consent,
   leaving = false,
   sheet = null,
@@ -69,6 +71,8 @@ export function Panel({
   onClose: () => void;
   /** Set in the owner's test tab: shows the TEST MODE tag and an Exit button. */
   onExitTest?: (() => void) | null;
+  /** Booking mode: sends the appointment request (the panel shows the form instead of the chat). */
+  onBooking?: ((v: BookingValues) => Promise<void>) | null;
   /** The email offer, when it should be shown. */
   consent?: { done: boolean; onYes: (email: string) => Promise<void>; onNo: () => void } | null;
   /** Closed and playing its exit animation: hidden from assistive tech and not interactive. */
@@ -300,6 +304,20 @@ export function Panel({
           <span aria-hidden="true">×</span>
         </button>
       </div>
+      {config.booking && onBooking ? (
+        <div
+          class="scroll-wrap"
+          onFocusIn={() => {
+            // Typing on a phone brings up the keyboard: give the form the whole screen.
+            if (sheet && sheet !== "full") onSheet?.("full");
+          }}
+        >
+          <div class="scroll">
+            <BookingForm booking={config.booking} onSubmit={onBooking} />
+          </div>
+        </div>
+      ) : (
+      <>
       <div class="scroll-wrap">
       <div
         class="scroll"
@@ -353,8 +371,10 @@ export function Panel({
         </button>
       )}
       </div>
-      {consent && !fallback && <ConsentCard strings={strings} {...consent} />}
-      {fallback ? (
+      </>
+      )}
+      {!(config.booking && onBooking) && consent && !fallback && <ConsentCard strings={strings} {...consent} />}
+      {config.booking && onBooking ? null : fallback ? (
         <FallbackForm strings={strings} onSubmit={onLead} />
       ) : (
         <div class="composer">
@@ -383,7 +403,7 @@ export function Panel({
         </div>
       )}
       {/* The AI note: visible from the moment the chat opens (AI Act transparency), under the message box. */}
-      <p class="disclosure">{strings.disclosure}</p>
+      {!config.booking && <p class="disclosure">{strings.disclosure}</p>}
       {config.showBadge && (
         <div class="badge">
           <a href={apiBase} target="_blank" rel="noopener noreferrer">
