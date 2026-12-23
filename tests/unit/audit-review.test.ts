@@ -80,3 +80,12 @@ describe("fake review", () => {
     expect(parseReview(fakeAuditContent(REVIEW_JSON_SCHEMA))).toEqual({ verdict: "good", findings: [], likelyCause: null });
   });
 });
+
+describe("parseReview casing", () => {
+  it("reads a verdict, kind and likely cause written with capitals", () => {
+    expect(
+      parseReview({ verdict: "Problem", findings: [{ kind: "Wrong_Fact", explanation: "It said X." }], likely_cause: "MODEL" }),
+    ).toEqual({ verdict: "problem", findings: [{ kind: "wrong_fact", explanation: "It said X." }], likelyCause: "model" });
+    expect(parseReview({ verdict: "GOOD", findings: [], likely_cause: null })).toEqual({ verdict: "good", findings: [], likelyCause: null });
+  });
+});

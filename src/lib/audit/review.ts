@@ -45,16 +45,20 @@ export const REVIEW_JSON_SCHEMA = {
         additionalProperties: false,
       },
     },
-    likely_cause: { type: ["string", "null"], enum: [...CAUSES, null] },
+    // Structured outputs take a nullable enum only as an anyOf with a null branch.
+    likely_cause: { anyOf: [{ type: "string", enum: [...CAUSES] }, { type: "null" }] },
   },
   required: ["verdict", "findings", "likely_cause"],
   additionalProperties: false,
 } as const;
 
+/** The model sometimes capitalizes an enum value ("Problem"); read it in lower case. */
+const lower = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : v);
+
 const reviewSchema = z.object({
-  verdict: z.enum(["good", "problem"]),
-  findings: z.array(z.object({ kind: z.enum(KINDS), explanation: z.string() })),
-  likely_cause: z.enum(CAUSES).nullable().optional(),
+  verdict: z.preprocess(lower, z.enum(["good", "problem"])),
+  findings: z.array(z.object({ kind: z.preprocess(lower, z.enum(KINDS)), explanation: z.string() })),
+  likely_cause: z.preprocess(lower, z.enum(CAUSES).nullable().optional()),
 });
 
 export type Review = { verdict: "good" | "problem"; findings: AuditFinding[]; likelyCause: LikelyCause | null };
