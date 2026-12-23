@@ -128,6 +128,17 @@ describe("audit case actions", () => {
     expect(await listCases(site.id)).toHaveLength(0);
   });
 
+  it("saving something that isn't a list of questions is a plain error", async () => {
+    const { account, site } = await setup();
+    const u = await makeUser();
+    await makeMembership(account.id, u.id);
+    current.user = { id: u.id, email: u.email };
+    for (const bad of [null, "nope", { question: "q" }]) {
+      expect(await saveCasesAction(site.id, bad as never)).toEqual({ error: "Choose the questions to save." });
+    }
+    expect(await listCases(site.id)).toHaveLength(0);
+  });
+
   it("actions require site access", async () => {
     const { site } = await setup();
     const stranger = await makeUser();

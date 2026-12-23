@@ -20,7 +20,11 @@ async function run(siteId: string, fn: () => Promise<unknown>): Promise<CaseActi
 
 export async function saveCasesAction(siteId: string, cases: CaseInput[]): Promise<CaseActionState> {
   await authorizeSite(siteId);
-  return run(siteId, () => createCases(siteId, cases));
+  return run(siteId, async () => {
+    // Anything but a list (a tampered request) is a validation error, not a TypeError.
+    if (!Array.isArray(cases)) throw new ValidationError("Choose the questions to save.");
+    return createCases(siteId, cases);
+  });
 }
 
 export async function updateCaseAction(siteId: string, caseId: string, input: CaseInput): Promise<CaseActionState> {
