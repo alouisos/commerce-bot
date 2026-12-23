@@ -21,6 +21,8 @@ import {
 import type { InsightsContent } from "@/lib/insights/prompt";
 import type { LimitOverrides } from "@/lib/plans";
 import type { VisitSummary } from "@/shared/widget-protocol";
+import type { AuditFinding, AuditTurn, LeverSnapshot } from "@/lib/audit/types";
+import type { TestSource } from "@/lib/chat/test-chat";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
@@ -347,7 +349,7 @@ export const usageEvents = pgTable("usage_events", {
     .references(() => accounts.id, { onDelete: "cascade" }),
   siteId: uuid("site_id").references(() => sites.id, { onDelete: "set null" }),
   kind: text("kind", {
-    enum: ["chat", "image_description", "insights", "prompt", "email", "ask", "buyer_email", "test_chat"],
+    enum: ["chat", "image_description", "insights", "prompt", "email", "ask", "buyer_email", "test_chat", "audit"],
   }).notNull(),
   model: text("model").notNull(),
   inputTokens: integer("input_tokens").notNull().default(0),
@@ -740,6 +742,93 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull().default(0),
   createdAt: createdAt(),
 });
+
+/** A saved test question (with the few messages before it) that the answer audit asks the bot again and again. */
+export const auditCases = pgTable(
+  "audit_cases",
+  {
+    id: id(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    history: jsonb("history").$type<AuditTurn[]>().notNull().default([]),
+    question: text("question").notNull(),
+    pageSourceId: uuid("page_source_id").references(() => kbSources.id, { onDelete: "set null" }),
+    expectation: text("expectation").notNull().default(""),
+    origin: text("origin", { enum: ["suggested", "visitor", "owner", "fix"] }).notNull(),
+    archivedAt: timestamp("archived_at"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [index("audit_cases_site_idx").on(t.siteId, t.createdAt)],
+);
+
+export const auditRuns = pgTable(
+  "audit_runs",
+  {
+    id: id(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    startedBy: text("started_by").notNull(),
+    status: text("status", { enum: ["queued", "running", "done", "failed"] }).notNull(),
+    settings: jsonb("settings").$type<LeverSnapshot>().notNull(),
+    total: integer("total").notNull().default(0),
+    good: integer("good").notNull().default(0),
+    problems: integer("problems").notNull().default(0),
+    errors: integer("errors").notNull().default(0),
+    costMicros: bigint("cost_micros", { mode: "number" }).notNull().default(0),
+    createdAt: createdAt(),
+    finishedAt: timestamp("finished_at"),
+  },
+  (t) => [index("audit_runs_site_idx").on(t.siteId, t.createdAt)],
+);
+
+export const auditResults = pgTable(
+  "audit_results",
+  {
+    id: id(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => auditRuns.id, { onDelete: "cascade" }),
+    caseId: uuid("case_id").references(() => auditCases.id, { onDelete: "set null" }),
+    history: jsonb("history").$type<AuditTurn[]>().notNull().default([]),
+    question: text("question").notNull(),
+    answer: text("answer").notNull().default(""),
+    followUps: jsonb("follow_ups").$type<string[]>().notNull().default([]),
+    images: jsonb("images").$type<{ id: string; url?: string; title?: string }[]>().notNull().default([]),
+    sources: jsonb("sources").$type<TestSource[]>().notNull().default([]),
+    page: jsonb("page").$type<{ url?: string; title?: string } | null>(),
+    verdict: text("verdict", { enum: ["good", "problem", "error"] }).notNull(),
+    findings: jsonb("findings").$type<AuditFinding[]>().notNull().default([]),
+    likelyCause: text("likely_cause"),
+    ownerVerdict: text("owner_verdict", { enum: ["good", "problem"] }),
+    costMicros: bigint("cost_micros", { mode: "number" }).notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_results_run_idx").on(t.runId)],
+);
+
+/** One change made to a bot setting from the audit page, kept so it can be undone. */
+export const auditChanges = pgTable(
+  "audit_changes",
+  {
+    id: id(),
+    siteId: uuid("site_id")
+      .notNull()
+      .references(() => sites.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    lever: text("lever", {
+      enum: ["guardrails", "personality", "personalityNotes", "answerStyle", "chatModel", "knowledge"],
+    }).notNull(),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    resultId: uuid("result_id").references(() => auditResults.id, { onDelete: "set null" }),
+    undoneAt: timestamp("undone_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("audit_changes_site_idx").on(t.siteId, t.createdAt)],
+);
 
 export type Account = typeof accounts.$inferSelect;
 export type Site = typeof sites.$inferSelect;
