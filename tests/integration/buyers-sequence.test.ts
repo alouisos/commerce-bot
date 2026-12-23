@@ -255,6 +255,7 @@ describe("buyer emails in emailTick", () => {
       [{}, (siteId) => db.update(sites).set({ buyerEmails: "off" }).where(eq(sites.id, siteId))],
       [{}, (_s, accountId) => db.update(accounts).set({ removedAt: T0 }).where(eq(accounts.id, accountId))],
       [{}, (siteId) => db.delete(storeConnections).where(eq(storeConnections.siteId, siteId))],
+      [{}, (siteId) => db.update(sites).set({ purpose: "booking", clinicPhone: "+30 210 123 4567" }).where(eq(sites.id, siteId))],
     ];
     for (const [opts, after] of cases) {
       await resetDb();
@@ -284,6 +285,17 @@ describe("buyer emails in emailTick", () => {
     await db.update(buyers).set({ status: "unsubscribed" }).where(eq(buyers.id, s2.buyer.id));
     expect(await tick(day(6))).toMatchObject({ sent: 0, skipped: 1 });
     expect(sent).toHaveLength(0);
+  });
+
+  it("an approved email of a site that switched to booking mode is skipped, not sent", async () => {
+    const { site, order } = await setup({ mode: "approval", plan: "starter" });
+    await scheduleForOrder(order.id, T0);
+    await tick(day(5));
+    await db.update(buyerEmails).set({ status: "approved" }).where(eq(buyerEmails.status, "draft"));
+    await db.update(sites).set({ purpose: "booking", clinicPhone: "+30 210 123 4567" }).where(eq(sites.id, site.id));
+    expect(await tick(day(6))).toMatchObject({ sent: 0, skipped: 1 });
+    expect(sent).toHaveLength(0);
+    expect((await byStep(1))[0].status).toBe("skipped");
   });
 
   it("orders from before buyer emails were (last) switched on are never emailed", async () => {

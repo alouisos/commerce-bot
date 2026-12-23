@@ -147,6 +147,7 @@ async function draftDueEmails(now: Date, callModel: CallModel | undefined): Prom
         isNull(accounts.removedAt),
         isNotNull(contacts.sequenceConversationId),
         eq(sites.sendingDomainStatus, "verified"),
+        eq(sites.purpose, "assistant"),
         sql`not exists (select 1 from ${emailMessages} where ${emailMessages.contactId} = ${contacts.id} and ${emailMessages.status} in ('draft', 'approved', 'sending'))`,
       ),
     )
@@ -260,6 +261,7 @@ async function sendOne(id: string, now: Date): Promise<"sent" | "skipped" | "def
     !row ||
     row.contact.status !== "subscribed" ||
     row.account.removedAt ||
+    row.site.purpose !== "assistant" ||
     (await isSuppressed(row.site.id, row.contact.email)) ||
     !(await canSendEmail(row.site, row.account, now))
   ) {

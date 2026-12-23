@@ -218,3 +218,15 @@ describe("weeklyRecrawl and removed customers", () => {
     expect(enqueuedJobs().map((j) => (j.data as { siteId: string }).siteId)).toEqual([kept.id]);
   });
 });
+
+describe("weeklyRecrawl and booking sites", () => {
+  it("skips a site in booking mode", async () => {
+    await resetDb();
+    const kept = await setup();
+    const booking = await setup();
+    await db.update(sites).set({ purpose: "booking", clinicPhone: "+30 210 123 4567" }).where(eq(sites.id, booking.id));
+    clearEnqueuedJobs();
+    await weeklyRecrawl();
+    expect(enqueuedJobs().map((j) => (j.data as { siteId: string }).siteId)).toEqual([kept.id]);
+  });
+});

@@ -21,6 +21,7 @@ export async function dailyInsights(now: Date = new Date()): Promise<number> {
         gte(conversations.lastMessageAt, new Date(now.getTime() - WINDOW_MS["30d"])),
         eq(conversations.isTest, false),
         isNull(accounts.removedAt),
+        eq(sites.purpose, "assistant"),
       ),
     );
   for (const r of rows) for (const w of INSIGHT_WINDOWS) await enqueueInsights(r.siteId, w);

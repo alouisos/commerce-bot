@@ -80,6 +80,16 @@ describe("insight jobs", () => {
   });
 });
 
+describe("dailyInsights and booking sites", () => {
+  it("skips a site in booking mode even with recent conversations", async () => {
+    const account = await makeAccount();
+    const booking = await makeSite(account.id, { purpose: "booking", clinicPhone: "+30 210 123 4567" });
+    await makeConversation(booking.id, { lastMessageAt: new Date(Date.now() - 2 * DAY) });
+    expect(await dailyInsights()).toBe(0);
+    expect(enqueuedJobs()).toEqual([]);
+  });
+});
+
 describe("refreshInsightsAction", () => {
   it("is not found for a site the user can't access", async () => {
     const other = await makeSite((await makeAccount()).id);
