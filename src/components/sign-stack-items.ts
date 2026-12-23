@@ -20,10 +20,20 @@ const SITE_SECTIONS = [
   ["install", "Install"],
 ] as const;
 
+/** The sections a booking site keeps: no Ask, Audit, Knowledge, Emails or Buyers (they belong to the assistant). */
+const BOOKING_SECTIONS = [
+  ["overview", "Overview"],
+  ["bookings", "Bookings"],
+  ["conversations", "Conversations"],
+  ["leads", "Leads"],
+  ["settings", "Settings"],
+  ["install", "Install"],
+] as const;
+
 const startsWith = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 /** Pure nav model for the sign stack: which signs to show for an area and path, and which is lit. */
-export function signItems(area: "app" | "owner", path: string, isOwner: boolean): SignItems {
+export function signItems(area: "app" | "owner", path: string, isOwner: boolean, purpose: "assistant" | "booking" = "assistant"): SignItems {
   if (area === "owner") {
     return {
       label: "Owner",
@@ -37,7 +47,7 @@ export function signItems(area: "app" | "owner", path: string, isOwner: boolean)
     const base = `/app/sites/${siteId}`;
     return {
       label: "This website",
-      groups: SITE_SECTIONS.map(([slug, text]) => ({
+      groups: (purpose === "booking" ? BOOKING_SECTIONS : SITE_SECTIONS).map(([slug, text]) => ({
         href: `${base}/${slug}`,
         label: text,
         current: slug === "overview" ? path === base || startsWith(path, `${base}/overview`) : startsWith(path, `${base}/${slug}`),

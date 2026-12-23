@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -21,6 +22,7 @@ const STATUS = { pending: "Not confirmed", subscribed: "Subscribed", unsubscribe
 export default async function EmailsPage({ params, searchParams }: PageProps<"/app/sites/[siteId]/emails">) {
   const { siteId } = await params;
   const site = await loadSite(siteId);
+  if (site.purpose === "booking") redirect(`/app/sites/${site.id}/bookings`);
   const sp = await searchParams;
   const tab: Tab = TABS.some((t) => t.id === sp.tab) ? (sp.tab as Tab) : "queue";
   const [account] = await db.select().from(accounts).where(eq(accounts.id, site.accountId));

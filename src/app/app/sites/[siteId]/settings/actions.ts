@@ -14,6 +14,7 @@ import {
   setEmailLogo,
   setGreetingImage,
   setPostalAddress,
+  updateBookingSettings,
   updateEmailSettings,
   updateSiteSettings,
 } from "@/lib/site-settings";
@@ -76,6 +77,27 @@ export async function saveSettingsAction(
       suggestionModel: formData.get("suggestionModel") === null ? undefined : String(formData.get("suggestionModel")),
     }),
   );
+}
+
+export async function saveBookingSettingsAction(
+  siteId: string,
+  _prev: SettingsState,
+  formData: FormData,
+): Promise<SettingsState> {
+  await authorize(siteId);
+  const state = await run(siteId, () =>
+    updateBookingSettings(siteId, {
+      purpose: formData.get("bookingMode") === "on" ? "booking" : "assistant",
+      bookingsEmail: String(formData.get("bookingsEmail") ?? ""),
+      clinicPhone: String(formData.get("clinicPhone") ?? ""),
+      clinicAddress: String(formData.get("clinicAddress") ?? ""),
+      clinicWebsite: String(formData.get("clinicWebsite") ?? ""),
+      privacyUrl: String(formData.get("privacyUrl") ?? ""),
+    }),
+  );
+  // The nav and the shop-only pages depend on the purpose.
+  if (state.saved) revalidatePath("/app", "layout");
+  return state;
 }
 
 export async function saveEmailSettingsAction(
