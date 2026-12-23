@@ -4,6 +4,37 @@ Two long-running processes (web: `next start`, worker: `tsx src/worker/index.ts`
 
 On the shared box Milian Jo already owns port 3000, so Concierge listens on **3100** (`PORT=3100` in `concierge-web.service`, upstream in `nginx-concierge.conf`).
 
+## Routine deploy (the server is already set up)
+
+Production is `bot.manxmachina.com` on the US server (`100.28.24.208`, user `ubuntu`). Everything below the next heading describes the first-time setup; a normal release is one command, run from the repo root on your own machine:
+
+    ./deploy/deploy.sh --key ./manxmachina-website.pem
+
+**Before you run it**
+
+- The SSH key `manxmachina-website.pem` sits in the repo root, mode 600. `*.pem` is in `.gitignore`; this repo is public, so never force-add it. Without `--key` the script looks in `~/Projects/Keys/`.
+- Commit first. The script builds committed `HEAD` in a temp directory, so uncommitted changes are not shipped (it warns about them).
+- Node and npm are needed locally: the build runs here, not on the server.
+
+**What it does**
+
+1. `npm ci` and `npm run build` on a clean export of `HEAD`.
+2. rsync to `/srv/concierge` (without `node_modules`).
+3. On the server: `npm ci` if `package-lock.json` changed, a database dump to `/var/backups/concierge`, `npm run db:migrate`, restart of `concierge-web` and `concierge-worker`.
+4. Health check on `127.0.0.1:3100` and on `https://bot.manxmachina.com/sign-in`. It ends with `deployed <rev>`.
+
+**Options**
+
+- `--web-only`: restart only the web service and leave the worker (and a running crawl) alone. Use it only when the change touches neither worker code (`src/worker`, `src/lib` used by jobs) nor the database schema.
+- `--env-file F --replace-env`: replace `/etc/concierge.env` on the server with `F`. Secrets live only there, not in the repo.
+- `--setup`: provision a new server. Not needed for a release.
+
+**Checking and rolling back**
+
+- Live revision: `ssh -i manxmachina-website.pem ubuntu@100.28.24.208 cat /srv/concierge/REVISION`
+- Logs: `ssh -i manxmachina-website.pem ubuntu@100.28.24.208 sudo journalctl -u concierge-web -u concierge-worker -n 100`
+- Roll back the code: `git checkout <good-rev>`, deploy again, then return to `main`. A migration is not undone by this; the dump taken before it is `/var/backups/concierge/pre-deploy-<rev>-<time>.dump`.
+
 ## 1. App directory and environment file
 Create the app directory, owned by the service user (`ubuntu` in the units):
 
