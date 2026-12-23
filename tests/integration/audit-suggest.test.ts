@@ -47,6 +47,7 @@ describe("suggestCases", () => {
         { ...good, question: "   " },
         { ...good, question: "From a visitor", from_visitor: true },
         { history: [{ role: "assistant", content: "x" }], question: "bad order", expectation: "", from_visitor: false },
+        { history: [{ role: "user", content: "x" }], question: "ends on visitor", expectation: "", from_visitor: false },
         "junk",
       ],
     });
