@@ -74,6 +74,11 @@ describe("job queues", () => {
     expect(await boss.send(JOBS.verifyOrder, data, opts)).toBeNull();
   });
 
+  it("audit-run is not retried, lives up to 30 minutes, and has a handler", () => {
+    expect(QUEUE_OPTIONS[JOBS.auditRun]).toEqual({ retryLimit: 0, expireInSeconds: 1800 });
+    expect(typeof handlers[JOBS.auditRun]).toBe("function");
+  });
+
   it("ingest-source is retried at most once and can't hang for long", () => {
     expect(QUEUE_OPTIONS[JOBS.ingestSource]).toEqual({ retryLimit: 1, expireInSeconds: 300 });
   });
